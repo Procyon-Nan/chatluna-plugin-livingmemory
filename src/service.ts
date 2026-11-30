@@ -1,3 +1,5 @@
+import type { Agent } from '@chatluna/agent'
+import { PresetTasks } from './service/workflows/preset_tasks.ts'
 import { Context, Service } from 'cordis'
 import { existsSync, watch } from 'node:fs'
 import type { Disposable } from 'cordis'
@@ -11,7 +13,7 @@ import { registerLivingMemoryTools } from './service/memory/tools/index.ts'
 import { defineLivingMemoryTables } from './service/persistence/tables.ts'
 import { LivingMemoryRepository } from './service/persistence/repository.ts'
 import { migrateLegacySources } from './service/persistence/source_migration.ts'
-import { routeSettings } from './routing.ts'
+import { activePresetOf, routeSettings } from './routing.ts'
 import { LivingMemoryChatHistory } from './service/chat_history.ts'
 import { LivingMemoryVectorIndexService } from './service/vector_index/service.ts'
 import { LivingMemorySearchEngine } from './service/workflows/recall/memory_search_engine.ts'
@@ -202,6 +204,13 @@ export default class LivingmemoryService extends Service {
             vectorIndex: this.vectorIndex,
             listPresetIds: async () =>
                 ctx.presets.list().map((preset) => preset.id),
+            clearPresetData: presetId => PresetTasks.clear(presetId, [
+                this.extractionCoordinator.tasks, this.recallCoordinator.tasks,
+                this.dreamCoordinator.tasks, this.userProfiles.tasks
+            ], async () => {
+                this.conversationHooks.resetPreset(presetId)
+                await this.presetPersona.clearCard(presetId, () => this.mutations.clearPresetData(presetId))
+            }),
             cleanupConversation: (conversationId) =>
                 this.cleanupConversation(conversationId)
         })
@@ -217,8 +226,8 @@ export default class LivingmemoryService extends Service {
      * 失效，消费边界重新建立。记忆条目本身不删——它们属于预设，不随会话消失。
      */
     private async cleanupConversation(conversationId: string) {
+        await this.conversationHooks.reset(conversationId)
         await this.repository.deleteSnapshotsByConversation(conversationId)
-        this.conversationHooks.reset(conversationId)
     }
 
     /** 注册会话钩子与记忆工具；插件卸载时随 effect 一并注销。 */
@@ -231,9 +240,12 @@ export default class LivingmemoryService extends Service {
             createToolMaxMemories: this.config.memoryCreateToolMaxMemories,
             resolveRoute: (agent, routeId) => {
                 const turn = agent && this.conversationHooks.contextForTurn(agent)
-                if (turn) return { routeId: turn.routeId, isolated: turn.settings.enableConversationIsolation }
+                if (turn) return { presetId: turn.presetId, routeId: turn.routeId, isolated: turn.settings.enableConversationIsolation }
                 const settings = routeSettings(this.ctx, agent?.options.conversationKey, agent?.options.location, routeId)
-                return { routeId, isolated: settings.enableConversationIsolation }
+                const presetId = agent && 'session' in agent
+                    ? activePresetOf(this.ctx, agent as Agent)
+                    : agent?.options.presetId
+                return { presetId, routeId, isolated: settings.enableConversationIsolation }
             }
         })
         return () => {

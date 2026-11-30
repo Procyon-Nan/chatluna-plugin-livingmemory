@@ -1,4 +1,4 @@
-import { isCustomConversation, type RouteSettings } from '../routing.ts'
+import { activePresetOf, isCustomConversation, type RouteSettings } from '../routing.ts'
 import type { Context, Disposable } from 'cordis'
 import type { Agent } from '@chatluna/agent'
 import type { ObservedEvent } from '@chatluna/chat-observer'
@@ -37,32 +37,29 @@ interface ConversationState {
 
 interface Delivery {
     settings: RouteSettings
-    routeId?: string
+    routeId: string | undefined
     pendingMessageIds: Set<string>
-    lastReply?: { id: string; routeId: string; position?: number }
+    lastReply?: { id: string; routeId: string; position?: number | undefined }
     extractionEnd?: { position: number; routeId: string }
     drained: boolean
 }
 
 interface CapturedWindow {
     readonly settings: RouteSettings
-    readonly speakerKeys: string[]
-    readonly routeId?: string
-    readonly position?: number
-    readonly presetId?: string
-    readonly revision?: { contextStart: number }
+    readonly speakerKeys: Set<string>
+    readonly routeId: string | undefined
+    readonly position: number | undefined
+    readonly presetId: string | undefined
+    readonly revision: { contextStart: number } | undefined
 }
 
-interface TurnInput {
-    routeId?: string
+interface RunningTurn {
+    number: number
+    routeId: string | undefined
     state: ConversationState
     settings: RouteSettings
-    speakerKeys: string[]
-}
-
-interface RunningTurn extends TurnInput {
-    number: number
-    injection?: Promise<ChatMessage | undefined>
+    speakerKeys: Set<string>
+    beforeWakeIds: Set<string>
 }
 
 export class LivingMemoryConversationHooks {
@@ -90,9 +87,14 @@ export class LivingMemoryConversationHooks {
         this.disposables.push(this.ctx.on('agent/before-request', async request => {
             const turn = this.turns.get(request.agent)
             if (!turn || !this.isCurrent(turn)) return
-            turn.injection ??= this.renderInjection(turn)
-            const injection = await turn.injection
-            if (injection && this.isCurrent(turn)) request.append(injection)
+            if (turn.settings.enableUserProfileInjection) this.collectTurnSpeakers(request.agent, turn)
+            const text = await this.renderInjection(turn)
+            if (!text || request.signal.aborted || this.turns.get(request.agent) !== turn || !this.isCurrent(turn)) return
+            request.append(ChatMessage.notice('chatluna:livingmemory', text))
+            this.options.logger.diagnosticSummary(() => ({
+                event: '记忆注入',
+                detail: `${formatLogScope(turn.state.scope)}; 注入长度：${text.length} 字符`
+            }))
         }))
         this.disposables.push(this.ctx.on('chatluna/engine-preset', ({ agent, presetId }) => {
             const key = agent.options.conversationKey
@@ -138,19 +140,21 @@ export class LivingMemoryConversationHooks {
         }
     }
 
-    contextForTurn(agent: object): Pick<TurnInput, 'settings' | 'routeId'> | undefined {
+    contextForTurn(agent: object) {
         const turn = this.turns.get(agent)
-        if (turn && this.isCurrent(turn)) return turn
+        if (turn && this.isCurrent(turn)) {
+            return { settings: turn.settings, routeId: turn.routeId, presetId: turn.state.scope.presetId }
+        }
     }
 
-    private isCurrent({ state }: TurnInput) {
+    private isCurrent({ state }: RunningTurn) {
         return this.active && this.conversations.get(state.scope.conversationId) === state
     }
 
     private onInputQueued(agent: Agent, message: ChatMessage) {
         const key = agent.options.conversationKey
         if (key === undefined) return
-        const trigger = findTurnTrigger([message])
+        const trigger = [...turnInputs(message)].find(input => input.wake)
         // 合批可以替换外层消息，原始 wake 保持不变。
         if (!trigger?.wake || this.queued.has(trigger.wake)) return
         this.queued.set(trigger.wake, this.captureWindow(agent, key, trigger))
@@ -169,8 +173,8 @@ export class LivingMemoryConversationHooks {
                 if (row.role === 'user' && row.userId !== undefined) speakers.add(createSpeakerKey(row.platform, row.userId))
             }
         }
-        const presetId = this.agentPreset(agent)
-        return { speakerKeys: [...speakers], settings, position, presetId, revision, routeId }
+        const presetId = activePresetOf(this.ctx, agent)
+        return { speakerKeys: speakers, settings, position, presetId, revision, routeId }
     }
 
     private recentChat(key: string, settings: RouteSettings, through: number, routeId?: string) {
@@ -179,56 +183,69 @@ export class LivingMemoryConversationHooks {
             through, this.revisions.get(key)?.contextStart, isolatedRoute)
     }
 
-    private agentPreset(agent: Agent) {
-        return this.ctx.get('engines')?.presetOf(agent) ?? agent.options.presetId
-    }
-
     private async beginTurn(agent: Agent, turn: number, messages: readonly ChatMessage[]) {
         if (this.turns.get(agent)?.number === turn) return
         this.turns.delete(agent)
         const key = agent.options.conversationKey
         if (key === undefined) return
         try {
-            const trigger = findTurnTrigger(messages)
+            const opening = messages.flatMap(message => [...turnInputs(message)])
+            const wakeIndex = Math.max(0, opening.findIndex(input => input.wake))
+            const trigger = opening[wakeIndex]
             const queued = trigger?.wake && this.queued.get(trigger.wake)
             const window = queued ?? this.captureWindow(agent, key, trigger)
             const head = await this.ctx.conversations.current(key)
             if (!head || String(head.sessionId) !== String(agent.session.id)) return
             if (!this.active || this.revisions.get(key) !== window.revision) return
 
-            const presetId = this.agentPreset(agent) ?? head.presetId
+            const presetId = activePresetOf(this.ctx, agent, head.presetId)
             if (!presetId || (window.presetId !== undefined && presetId !== window.presetId)) return
             if (head.presetId && head.presetId !== presetId && this.conversations.get(key)?.scope.presetId !== presetId) return
 
             const { settings, position, routeId, speakerKeys } = window
             const boundary = position === undefined ? this.options.history.lastPosition(key) : position - 1
             const state = this.stateOf(key, String(head.sessionId), presetId, boundary)
-            this.turns.set(agent, { state, settings, speakerKeys, routeId, number: turn })
+            // 框架会把唤醒前的旁听消息并入首批输入；这些发言人的画像只由唤醒窗口决定。
+            const beforeWakeIds = new Set(opening.slice(0, wakeIndex).map(input => input.id))
+            this.turns.set(agent, { state, settings, speakerKeys, beforeWakeIds, routeId, number: turn })
             state.deliveries.set(turn, { settings, routeId, pendingMessageIds: new Set(), drained: false })
         } catch (error) {
             this.options.logger.summary('准备本轮记忆上下文失败', key, 'warn', error)
         }
     }
 
-    private async renderInjection({ state, speakerKeys, settings }: TurnInput): Promise<ChatMessage | undefined> {
+    private collectTurnSpeakers(agent: Agent, turn: RunningTurn) {
+        const { scope } = turn.state
+        const custom = isCustomConversation(scope.conversationId)
+        if (custom && !turn.routeId) return
+        // 读取已进入本轮的结构化输入。请求视图中的合批消息已被框架转成文本。
+        const messages = agent.session.messages()
+        const start = messages.findLastIndex(message => message.meta?.turn !== undefined && message.meta.turn < turn.number) + 1
+        for (let index = start; index < messages.length; index++) {
+            const message = messages[index]
+            if (message.meta?.turn !== turn.number) continue
+            for (const input of turnInputs(message)) {
+                if (input.kind !== 'chat' || !input.userId || turn.beforeWakeIds.has(input.id)) continue
+                if (custom && turn.settings.enableConversationIsolation && input.routeId !== turn.routeId) continue
+                const platform = input.platform ?? scope.platform
+                if (platform) turn.speakerKeys.add(createSpeakerKey(platform, input.userId))
+            }
+        }
+    }
+
+    private async renderInjection({ state, speakerKeys, settings }: RunningTurn) {
         const { scope } = state
         const sections: string[] = []
         if (settings.enableSnapshotInjection) {
             const snapshot = await this.options.repository.getLatestSnapshotByScope(snapshotScopeOf(scope, settings))
-            const text = renderSnapshotText(snapshot?.items ?? [])
-            if (text.length > 0) sections.push(`<memory>\n${text}\n</memory>`)
+            const lines = renderSnapshotText(snapshot?.items ?? []).split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+            if (lines.length) sections.push(`<memory>\n${lines.map(line => `- ${line}`).join('\n')}\n</memory>`)
         }
         if (settings.enableUserProfileInjection) {
-            const profiles = await this.options.userProfiles.renderForSpeakers(scope.presetId, speakerKeys)
-            if (profiles.trim().length > 0) sections.push(`<users_profile>\n${profiles.trim()}\n</users_profile>`)
+            const profiles = await this.options.userProfiles.renderForSpeakers(scope.presetId, [...speakerKeys])
+            if (profiles) sections.push(`<users_profile>\n${profiles}\n</users_profile>`)
         }
-        if (sections.length === 0) return undefined
-        const text = sections.join('\n\n')
-        this.options.logger.diagnosticSummary(() => ({
-            event: '记忆注入',
-            detail: `${formatLogScope(scope)}; 注入长度：${text.length} 字符`
-        }))
-        return ChatMessage.notice('chatluna:livingmemory', text)
+        return sections.join('\n\n')
     }
 
     private changeScope(key: string, sessionId: string, presetId: string | undefined, sessionChanged: boolean) {
@@ -240,11 +257,17 @@ export class LivingMemoryConversationHooks {
         if (presetId !== undefined) this.stateOf(key, sessionId, presetId, boundary)
     }
 
+    resetPreset(presetId: string) {
+        for (const [key, state] of this.conversations) {
+            if (state.scope.presetId === presetId) this.reset(key, this.options.history.lastPosition(key))
+        }
+    }
+
     reset(conversationId: string, contextStart = this.revisions.get(conversationId)?.contextStart ?? -1) {
         this.revisions.set(conversationId, { contextStart })
         this.conversations.delete(conversationId)
-        this.options.recall.clearByConversation(conversationId)
         this.options.extraction.clearByConversation(conversationId)
+        return this.options.recall.clearByConversation(conversationId)
     }
 
     private stateOf(key: string, sessionId: string, presetId: string, boundary: number): ConversationState {
@@ -257,7 +280,7 @@ export class LivingMemoryConversationHooks {
             return existing
         }
         if (existing !== undefined) this.reset(scope.conversationId)
-        const state: ConversationState = { scope, boundary, deliveries: new Map() }
+        const state: ConversationState = { scope, boundary: Math.max(boundary, this.revisions.get(key)?.contextStart ?? -1), deliveries: new Map() }
         this.conversations.set(scope.conversationId, state)
         return state
     }
@@ -275,8 +298,9 @@ export class LivingMemoryConversationHooks {
         let state = this.conversations.get(key)
         if (!state || state.scope.sessionId !== sessionId) {
             const agent = this.ctx.conversations.live(key)?.agent
-            const livePreset = agent?.session.id === current.sessionId ? this.agentPreset(agent) : undefined
-            const presetId = livePreset ?? current.presetId
+            const presetId = agent?.session.id === current.sessionId
+                ? activePresetOf(this.ctx, agent, current.presetId)
+                : current.presetId
             if (!presetId) return
             state = this.stateOf(key, sessionId, presetId, position - 1)
         }
@@ -368,44 +392,42 @@ export class LivingMemoryConversationHooks {
 
 type Wake = NonNullable<ChatMessageMeta['wake']>
 type TurnTrigger =
-    | { kind: 'notice'; wake: Wake }
-    | { kind: 'chat'; id: string; externalId?: string; routeId?: string; wake?: Wake }
-
-function findTurnTrigger(messages: readonly ChatMessage[]): TurnTrigger | undefined {
-    let firstChat: TurnTrigger | undefined
-    for (const message of messages) {
-        for (const input of turnInputs(message)) {
-            if (input.wake) return input
-            firstChat ??= input
-        }
+    | { kind: 'notice'; id: string; wake: Wake }
+    | {
+        kind: 'chat'
+        id: string
+        externalId: string | undefined
+        routeId: string | undefined
+        platform: string | undefined
+        userId: string | undefined
+        wake: Wake | undefined
     }
-    return firstChat
-}
 
 /** 合批后仍按原消息的 ID 和唤醒标记确定历史截止位置。 */
 function* turnInputs(message: ChatMessage): Iterable<TurnTrigger> {
     const { form, meta, source } = message
     if (form === 'notice') {
-        if (meta?.wake) yield { kind: 'notice', wake: meta.wake }
+        if (meta?.wake) yield { kind: 'notice', id: message.id, wake: meta.wake }
         return
     }
     if (message.role !== 'user' || source.kind !== 'user' || form === 'snapshot') return
     if (meta && 'backfill' in meta && meta.backfill) return
 
-    const envelopes = message.content.filter(block => block.type === 'envelope')
+    const envelopes = (meta?.raw ?? message.content).filter(block => block.type === 'envelope')
     if (!envelopes.length) {
         if (source.routeId !== undefined || meta?.externalId !== undefined) {
-            yield { kind: 'chat', id: String(message.id), externalId: meta?.externalId, routeId: source.routeId, wake: meta?.wake }
+            yield { kind: 'chat', id: String(message.id), externalId: meta?.externalId, routeId: source.routeId,
+                platform: meta?.principal?.platform, userId: meta?.sender?.id ?? meta?.principal?.user, wake: meta?.wake }
         }
         return
     }
 
-    for (const { kind, id, externalId, sender, wake } of envelopes) {
+    for (const { kind, id, externalId, routeId, sender, principal, wake } of envelopes) {
         if (kind === 'notice') {
-            if (wake) yield { kind, wake }
+            if (wake) yield { kind, id, wake }
         } else if (!sender?.self) {
-            // 外层 source 属于最后一条消息；这里按原消息查 observer 中的路由。
-            yield { kind: 'chat', id, externalId, wake }
+            yield { kind: 'chat', id, externalId, routeId: routeId ?? principal?.route,
+                platform: principal?.platform, userId: sender?.id ?? principal?.user, wake }
         }
     }
 }

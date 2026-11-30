@@ -27,7 +27,7 @@ export interface LivingMemoryExtractionResult {
 
 export interface LivingMemoryExtractionContext {
     presetId: string
-    presetLabel?: string
+    presetLabel?: string | undefined
     presetPrompt: string
     speakers: Array<{
         speakerLabel: string

@@ -55,11 +55,11 @@ const record = (id: string, type = 'fact'): MemoryEntryRecord =>
     }) as MemoryEntryRecord
 
 it('reads the preset from the agent options', () => {
-    assert.deepEqual(resolveToolMemoryPresetId(agent({ presetId: 'default' })), {
+    assert.deepEqual(resolveToolMemoryPresetId('default'), {
         ok: true,
         presetId: 'default'
     })
-    assert.deepEqual(resolveToolMemoryPresetId(agent({ presetId: '   ' })), {
+    assert.deepEqual(resolveToolMemoryPresetId('   '), {
         ok: false,
         reason: 'missing-preset'
     })
@@ -74,7 +74,7 @@ it('rebuilds the whole scope from the agent options', () => {
                 presetId: 'default',
                 conversationKey: 'route-1:user:user-1',
                 location: { platform: 'onebot', user: 'user-1', guild: 'guild-1', channel: 'channel-1' }
-            })
+            }), 'default'
         ),
         {
             ok: true,
@@ -97,13 +97,13 @@ it('rejects sub-agent calls and calls without a conversation', () => {
                 presetId: 'default',
                 conversationKey: 'subagent:task-1',
                 permissions: { origin: ['parent-agent'] }
-            })
+            }), 'default'
         ),
         { ok: false, reason: 'subagent-tool-call' }
     )
     assert.match(describeLivingMemoryToolScopeFailure('subagent-tool-call'), /Sub-agent tool calls/u)
 
-    assert.deepEqual(resolveToolMemoryScope(agent({ presetId: 'default' })), {
+    assert.deepEqual(resolveToolMemoryScope(agent({ presetId: 'default' }), 'default'), {
         ok: false,
         reason: 'missing-conversation-id'
     })
@@ -539,4 +539,22 @@ it('rejects tool calls without a resolvable scope', async () => {
         runTool(createCreateMemoryTool(creation, 10), { memories: [memory] }, {}),
         /Missing preset/u
     )
+})
+
+it('archives in the active turn preset after switching on the same agent', async () => {
+    const writes: string[] = []
+    const tool = createDeleteMemoryTool({
+        findMemoryIds: async () => [],
+        archiveActiveMemories: async preset => { writes.push(preset); return { archived: 1 } }
+    }, () => ({ isolated: false, presetId: 'B' }))
+    await runTool(tool, { memoryId: 'entry' }, { presetId: 'A' })
+    assert.deepEqual(writes, ['B'])
+})
+
+it('rejects isolated search after the running engine clears the preset', async () => {
+    const tool = createSearchMemoryTool({
+        findMemoryIds: async () => [],
+        searchMemories: async () => assert.fail('must not read the former preset')
+    }, () => ({ isolated: true, presetId: undefined }))
+    await assert.rejects(runTool(tool, { searchTexts: ['test'] }, { presetId: 'A', conversationKey: 'chat' }), /Missing preset/)
 })

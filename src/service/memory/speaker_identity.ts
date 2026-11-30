@@ -50,28 +50,17 @@ export const resolveSpeakerKeysByLabels = (
         speakerAliases?: string[]
     }[]
 ) => {
-    const speakerKeyByLabel = new Map<string, string>()
-    for (const speaker of speakers) {
-        for (const label of [
-            speaker.speakerLabel,
-            ...(speaker.speakerAliases ?? [])
-        ]) {
-            speakerKeyByLabel.set(
-                normalizeSpeakerAliasKey(label),
-                speaker.speakerKey
+    return normalizeSpeakerKeys(speakerLabels.map(label => {
+        const key = normalizeSpeakerAliasKey(label)
+        let matches = speakers.filter(speaker => normalizeSpeakerAliasKey(speaker.speakerLabel) === key)
+        if (!matches.length) {
+            matches = speakers.filter(speaker =>
+                speaker.speakerAliases?.some(alias => normalizeSpeakerAliasKey(alias) === key)
             )
         }
-    }
-
-    return normalizeSpeakerKeys(
-        speakerLabels.map((label) => {
-            const speakerKey = speakerKeyByLabel.get(
-                normalizeSpeakerAliasKey(label)
-            )
-            if (speakerKey == null) {
-                throw new MemoryInputError(`unknown speaker label: ${label}`)
-            }
-            return speakerKey
-        })
-    )
+        const keys = new Set(matches.map(speaker => speaker.speakerKey))
+        if (!keys.size) throw new MemoryInputError(`unknown speaker label: ${label}`)
+        if (keys.size > 1) throw new MemoryInputError(`ambiguous speaker label: ${label}`)
+        return matches[0]!.speakerKey
+    }))
 }

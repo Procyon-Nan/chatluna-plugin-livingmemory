@@ -2,7 +2,12 @@ import * as React from 'react'
 import { Alert, Button, Skeleton } from '@chatluna/ui-kit'
 import { toast, useAction, useLive, useLocale, useTranslate } from '@chatluna/ui-client/client'
 import { deepEqual, SchemaForm, useFormValidation } from '@chatluna/ui-schema-form/client'
-import type { PluginDocument } from '@chatluna/runtime-webui'
+import type { PluginDocument, RuntimeActions, RuntimeStates } from '@chatluna/runtime-ui'
+
+declare module '@chatluna/ui-client/client' {
+    interface States extends RuntimeStates {}
+    interface Actions extends RuntimeActions {}
+}
 
 export function SettingsPanel() {
     const t = useTranslate('livingmemory')

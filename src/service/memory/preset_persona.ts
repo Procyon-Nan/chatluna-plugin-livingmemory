@@ -84,6 +84,8 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
             return stored.card
         }
 
+        // 读取原文或数据库期间已清空，旧请求不会再占用新一代的生成槽。
+        if (this.getClearEpoch(presetId) !== epoch) return raw
         const pending = this.generating.get(presetId)
         if (pending !== undefined) {
             return await pending
@@ -93,7 +95,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
         try {
             return await task
         } finally {
-            this.generating.delete(presetId)
+            if (this.generating.get(presetId) === task) this.generating.delete(presetId)
         }
     }
 
@@ -194,11 +196,13 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
      * 删除预设卡片（含手工卡片），随清空预设数据执行。推进清空纪元，清空前
      * 发起的生成落库时比对失败即放弃写入，不在清空后的预设上写回卡片。
      */
-    async clearCard(presetId: string): Promise<void> {
+    async clearCard(
+        presetId: string,
+        remove: () => Promise<void> = () => this.repository.deletePresetPersona(presetId)
+    ): Promise<void> {
+        this.generating.delete(presetId)
         this.clearEpochs.set(presetId, this.getClearEpoch(presetId) + 1)
-        await this.writes.run(presetId, () =>
-            this.repository.deletePresetPersona(presetId)
-        )
+        await this.writes.run(presetId, remove)
     }
 
     private getClearEpoch(presetId: string): number {

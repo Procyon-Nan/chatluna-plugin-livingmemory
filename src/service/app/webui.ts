@@ -175,7 +175,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
             presets: await ui.admin.listPresetIds(),
             nativeMemoryActive: ctx.get('memory') !== undefined
         }),
-        refreshOn
+        refreshOn: ['livingmemory/job-change', ...refreshOn]
     })
 
     ctx.on('internal/service', name => {
@@ -205,7 +205,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
                 memory,
                 speakerKeys
             )
-            notifyChanged(ctx)
             return { id: entry.id }
         }
     )
@@ -224,7 +223,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             const { id, ...patch } = input
             await ui.admin.updateMemory(id, patch)
-            notifyChanged(ctx)
         }
     )
 
@@ -243,9 +241,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         { input: entrySelection },
         async ({ presetId, ids }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
-            const result = await ui.admin.archiveMemories(presetId, ids)
-            notifyChanged(ctx)
-            return result
+            return ui.admin.archiveMemories(presetId, ids)
         }
     )
     ctx.chatluna_webui.action(
@@ -253,9 +249,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         { input: entrySelection },
         async ({ presetId, ids }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
-            const result = await ui.admin.deleteMemories(presetId, ids)
-            notifyChanged(ctx)
-            return result
+            return ui.admin.deleteMemories(presetId, ids)
         }
     )
 
@@ -305,9 +299,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         { input: Schema.object({ presetId: Schema.string().required() }) },
         async ({ presetId }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
-            const result = await ui.admin.runDream(presetId)
-            notifyChanged(ctx)
-            return result
+            return ui.admin.runDream(presetId)
         }
     )
 
@@ -322,7 +314,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         async ({ presetId, card }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.savePresetPersonaCard(presetId, card)
-            notifyChanged(ctx)
         }
     )
 
@@ -332,7 +323,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         async ({ presetId }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.resetPresetPersonaCard(presetId)
-            notifyChanged(ctx)
         }
     )
 
@@ -342,7 +332,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         async ({ id }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.deleteSnapshot(id)
-            notifyChanged(ctx)
         }
     )
 
@@ -357,7 +346,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         async ({ id, content }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.updateUserProfile(id, content)
-            notifyChanged(ctx)
         }
     )
 
@@ -367,7 +355,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         async ({ id }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.deleteUserProfile(id)
-            notifyChanged(ctx)
         }
     )
 
@@ -382,7 +369,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         async ({ presetId, speakerKey }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.regenerateUserProfile(presetId, speakerKey)
-            notifyChanged(ctx)
         }
     )
 
@@ -406,7 +392,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
                 presetId,
                 data as LivingMemoryPresetExport
             )
-            notifyChanged(ctx)
             return {
                 entries: summary.entries,
                 userProfiles: summary.userProfiles,
@@ -432,14 +417,8 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.clearPresetData(presetId)
             ui.logger.summary('已清空预设数据', `预设：${presetId}`, 'warn')
-            notifyChanged(ctx)
         }
     )
-
-    /** 通知管理页重新读取数据。 */
-    function notifyChanged(context: Context) {
-        context.emit('livingmemory/change')
-    }
 }
 
 const toEntryView = (entry: MemoryEntryWithSource): LivingMemoryEntryView => ({

@@ -32,8 +32,6 @@ import type { LivingMemoryConfig } from '../../contracts/workflows.ts'
 import { createMemoryServiceStatus } from './config_status.ts'
 import {
     filterJobList,
-    filterMemorySelection,
-    filterMemoryList,
     filterSnapshotList,
     filterUserProfileList
 } from '../../query.ts'
@@ -51,7 +49,8 @@ export interface LivingMemoryAdminDeps {
     vectorIndex: LivingMemoryVectorIndexService
     /** 预设目录：`ctx.presets` 中的预设 id。 */
     listPresetIds(): Promise<string[]>
-    /** 清理单个预设的会话状态（快照、召回与提取消费位置）。 */
+    clearPresetData(presetId: string): Promise<void>
+    /** 清理单个会话的快照、召回与提取消费位置。 */
     cleanupConversation(conversationId: string): Promise<void>
 }
 
@@ -88,18 +87,12 @@ export class LivingMemoryAdminService {
     // ── 记忆 ──────────────────────────────────────────────────────────
 
     async listMemories(query: MemoryListQuery) {
-        const items = await this.deps.repository.listEntriesByPreset(
-            query.presetId
-        )
-        const page = filterMemoryList(items, query)
+        const page = await this.deps.repository.entries.listMemoryPage(query)
         return { ...page, items: await this.deps.repository.withSourceLabels(page.items) }
     }
 
-    async listMemorySelection(filter: MemoryListFilter) {
-        return filterMemorySelection(
-            await this.deps.repository.listEntriesByPreset(filter.presetId),
-            filter
-        )
+    listMemorySelection(filter: MemoryListFilter) {
+        return this.deps.repository.entries.listMemorySelection(filter)
     }
 
     createMemory(
@@ -221,10 +214,8 @@ export class LivingMemoryAdminService {
 
     // ── 预设数据 ──────────────────────────────────────────────────────
 
-    /** 清空预设的记忆数据与人设卡片；会话级状态由调用方另行清理。 */
-    async clearPresetData(presetId: string) {
-        await this.deps.mutations.clearPresetData(presetId)
-        await this.deps.presetPersona.clearCard(presetId)
+    clearPresetData(presetId: string) {
+        return this.deps.clearPresetData(presetId)
     }
 
     exportPreset(presetId: string): Promise<LivingMemoryPresetExport> {

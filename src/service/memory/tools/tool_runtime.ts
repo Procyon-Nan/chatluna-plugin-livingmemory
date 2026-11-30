@@ -34,13 +34,13 @@ export const agentOfTool = (agent: object | undefined): LivingMemoryToolAgent | 
 /** 有对话轮次时使用唤醒来源；独立调用使用宿主在本次工具调用上传入的地点。 */
 export type ToolRouteResolver = (
     agent: LivingMemoryToolAgent | undefined, routeId: string | undefined
-) => { isolated: boolean; routeId?: string | undefined }
+) => { isolated: boolean; presetId?: string | undefined; routeId?: string | undefined }
 
 export function toolContext(call: ToolCallContext, resolve?: ToolRouteResolver) {
     const agent = agentOfTool(call.agent)
     const routeId = call.routeId ?? call.location?.route ?? agent?.options.location?.route
     const route = resolve?.(agent, routeId) ?? { isolated: false, routeId }
-    return { agent, ...route }
+    return { agent, presetId: agent?.options.presetId, ...route }
 }
 
 export type LivingMemoryToolPresetIdResolution =
@@ -48,9 +48,8 @@ export type LivingMemoryToolPresetIdResolution =
     | { ok: false; reason: 'missing-preset' }
 
 export const resolveToolMemoryPresetId = (
-    agent: LivingMemoryToolAgent | undefined
+    presetId: string | undefined
 ): LivingMemoryToolPresetIdResolution => {
-    const presetId = agent?.options.presetId
     if (presetId === undefined || presetId.trim().length === 0) {
         return { ok: false, reason: 'missing-preset' }
     }
@@ -69,9 +68,10 @@ export type LivingMemoryToolScopeResolution =
  */
 export const resolveToolMemoryScope = (
     agent: LivingMemoryToolAgent | undefined,
+    presetId: string | undefined,
     routeId?: string
 ): LivingMemoryToolScopeResolution => {
-    const presetIdResolution = resolveToolMemoryPresetId(agent)
+    const presetIdResolution = resolveToolMemoryPresetId(presetId)
     if (presetIdResolution.ok === false) {
         return presetIdResolution
     }

@@ -1,3 +1,4 @@
+import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryExtractor } from './extractor.ts'
 import type { LivingMemoryMessageFormatter } from '../../transcript/message_formatter.ts'
 import { type QueueExtractionOptions, memorySourceId, scopeKey } from '../../memory/helpers.ts'
@@ -197,15 +198,9 @@ export const planExtractionChunks = (
 }
 
 export class LivingMemoryExtractionCoordinator {
+    readonly tasks = new PresetTasks()
     private readonly stateByScope = new Map<string, ExtractionScopeState>()
     private readonly runningScopeKeys = new Set<string>()
-    /**
-     * 卸载时取消全部在途排干：停止接收新触发、中止模型调用、等待任务收尾。
-     * 会话清理与预设切换只重置消费状态。
-     */
-    private readonly controller = new AbortController()
-    private readonly tasks = new Set<Promise<void>>()
-
     constructor(
         private readonly messageLog: ExtractionMessageLog,
         private readonly jobRepository: ExtractionJobRepository,
@@ -229,7 +224,7 @@ export class LivingMemoryExtractionCoordinator {
         eligiblePosition?: number
     ) {
         if (options.windowMessages === 0) return
-        if (this.controller.signal.aborted) return
+        if (this.tasks.blocked(scope.presetId)) return
 
         const key = scopeKey(scope, options.routeId)
         const state: ExtractionScopeState = this.stateByScope.get(key) ?? {
@@ -254,7 +249,7 @@ export class LivingMemoryExtractionCoordinator {
             }
         }
         const head = eligiblePosition ?? await this.messageLog.head(scope)
-        if (this.controller.signal.aborted || this.stateByScope.get(key) !== state) return
+        if (this.tasks.blocked(scope.presetId) || this.stateByScope.get(key) !== state) return
         state.eligiblePosition = Math.max(state.eligiblePosition, head)
         state.requested = true
         state.scope = scope
@@ -274,9 +269,9 @@ export class LivingMemoryExtractionCoordinator {
         state.requested = false
 
         const runLogger = this.logger.with({ ...scope })
-        const task = this.drain(key, state, scope, runLogger).catch(
+        void this.tasks.run(scope.presetId, signal => this.drain(key, state, scope, runLogger, signal).catch(
             (error) => {
-                if (this.controller.signal.aborted) {
+                if (signal.aborted) {
                     runLogger.summary(
                         '记忆提取已取消',
                         (fields) => formatLogScope(fields)
@@ -290,9 +285,7 @@ export class LivingMemoryExtractionCoordinator {
                     error
                 )
             }
-        )
-        this.tasks.add(task)
-        void task.finally(() => this.tasks.delete(task))
+        ))
     }
 
     /**
@@ -302,12 +295,7 @@ export class LivingMemoryExtractionCoordinator {
      * 提交点决定，取消信号只保证不再进入下一次提交与后续块。
      */
     async stop() {
-        this.controller.abort(new Error('记忆提取服务正在停止。'))
-        await Promise.allSettled([...this.tasks])
-        this.stateByScope.clear()
-    }
-
-    clearAll() {
+        await this.tasks.stop('记忆提取服务正在停止。')
         this.stateByScope.clear()
     }
 
@@ -323,7 +311,8 @@ export class LivingMemoryExtractionCoordinator {
         key: string,
         state: ExtractionScopeState,
         scope: ChatHistoryScope,
-        runLogger: LivingMemoryLogger
+        runLogger: LivingMemoryLogger,
+        signal: AbortSignal
     ) {
         this.runningScopeKeys.add(key)
 
@@ -331,7 +320,7 @@ export class LivingMemoryExtractionCoordinator {
             let previous: QueueExtractionOptions | undefined
             while (true) {
                 // 卸载取消：立即结束排干，不再进入下一块。
-                this.controller.signal.throwIfAborted()
+                signal.throwIfAborted()
                 // 会话清理已移除或重建状态：旧游标立即失效，终止本次排干；
                 // 正在执行的单次模型调用照常完成，后续消息由新状态的
                 // 下一次触发接管。
@@ -350,7 +339,8 @@ export class LivingMemoryExtractionCoordinator {
                     scope,
                     options,
                     runLogger,
-                    newWindow
+                    newWindow,
+                    signal
                 )
                 previous = options
                 if (!drainedMore) {
@@ -364,7 +354,7 @@ export class LivingMemoryExtractionCoordinator {
                 pending &&
                 (pending !== state || (pending.requested && pending.failStreak === 0)) &&
                 pending.initialPosition === undefined &&
-                !this.controller.signal.aborted
+                !this.tasks.blocked(scope.presetId)
             ) {
                 this.schedule(key, pending)
             }
@@ -381,11 +371,12 @@ export class LivingMemoryExtractionCoordinator {
         scope: ChatHistoryScope,
         options: QueueExtractionOptions,
         runLogger: LivingMemoryLogger,
-        firstChunk: boolean
+        firstChunk: boolean,
+        signal: AbortSignal
     ): Promise<boolean> {
         if (state.chunk === undefined) {
             const entries = await this.messageLog.after(scope, state.cursorPosition, state.eligiblePosition + 1, options.routeId)
-            this.controller.signal.throwIfAborted()
+            signal.throwIfAborted()
             if (this.stateByScope.get(scopeKey(scope, options.routeId)) !== state) return false
             if ((firstChunk || options.includeOverheard) && entries.length < options.windowMessages) {
                 runLogger.diagnosticSummary(() => ({
@@ -404,7 +395,7 @@ export class LivingMemoryExtractionCoordinator {
         try {
             if (messages.length > 0) {
                 const header = await batch.options.formatTranscriptHeader(chunk)
-                const consumed = await this.run(batch.scope, messages, header, batch.options, runLogger)
+                const consumed = await this.run(batch.scope, messages, header, batch.options, runLogger, signal)
                 if (!consumed) return false
             } else {
                 runLogger.diagnosticSummary(() => ({
@@ -418,7 +409,7 @@ export class LivingMemoryExtractionCoordinator {
             return true
         } catch (error) {
             // 取消不是提取失败：不计失败次数、不写失败任务、不推进游标。
-            this.controller.signal.throwIfAborted()
+            signal.throwIfAborted()
             return this.handleChunkFailure(
                 state,
                 batch.scope,
@@ -479,7 +470,8 @@ export class LivingMemoryExtractionCoordinator {
         messages: LivingMemoryTranscriptMessage[],
         header: string,
         options: QueueExtractionOptions,
-        logger: LivingMemoryLogger
+        logger: LivingMemoryLogger,
+        signal: AbortSignal
     ) {
         const startedAt = new Date()
         const payload = this.formatter.toExtractionPayload(messages)
@@ -502,10 +494,10 @@ export class LivingMemoryExtractionCoordinator {
                 speakers: payload.speakers
             },
             logger,
-            this.controller.signal
+            signal
         )
         // 模型已返回但取消已到：结果不再提交，也不记失败任务。
-        this.controller.signal.throwIfAborted()
+        signal.throwIfAborted()
         if (result.skippedReason != null) {
             logger.diagnosticSummary(() => ({
                 event: '跳过记忆提取',
@@ -549,6 +541,7 @@ export class LivingMemoryExtractionCoordinator {
                     'warn'
                 )
             }
+            signal.throwIfAborted()
             this.onExtracted(
                 scope.presetId,
                 saved.memories.map((entry) => entry.id),

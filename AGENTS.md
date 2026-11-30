@@ -60,12 +60,14 @@ livingmemory/
 │   │   │   ├── snapshot/       # 召回快照的文本渲染
 │   │   │   └── tools/          # 记忆工具：检索、增删改合并拆分、共用回执与注册入口
 │   │   ├── persistence/        # 表定义、条目/快照/任务/画像/人设仓储与事务；source_migration.ts 匹配迁入记忆的来源会话
+│   │   │   └── preset_import.ts # 校验导入文件、转换主键并在事务内恢复数据
 │   │   ├── prompts/            # 提示词骨架：结构化 schema、工具参数说明、记忆渲染
 │   │   ├── shared/             # 串行任务队列与通用工具
 │   │   ├── transcript/         # 聊天转写、来源与文本渲染
 │   │   ├── vector_index/       # PGlite + pgvector 索引：维护、重建、对账、状态与 Worker
 │   │   │   └── worker/         # 索引进程内实现：schema、查询、变更、Dream 近邻
 │   │   └── workflows/          # 工作流：工具循环、结构化输出、任务跟踪
+│   │       ├── preset_tasks.ts        # 预设后台任务的取消与清空
 │   │       ├── extraction/     # 自动提取协调器与提取器
 │   │       ├── recall/         # 召回协调器、代理式召回与混合检索
 │   │       └── dream/          # Dream 协调器、聚类、语义图谱、会话与 Worker
@@ -75,7 +77,7 @@ livingmemory/
 ├── tests/
 │   ├── setup.ts                # 注册 node:test 的全局测试函数与生命周期钩子
 │   ├── persistence-test-utils.ts # 内存 SQLite 的仓储测试环境
-│   ├── worker-test-utils.ts    # 打包 Vector Worker 并给出产物路径
+│   ├── worker-test-utils.ts    # 测试使用的 Worker 产物路径
 │   ├── tool-test-utils.ts      # 工具调用上下文与执行辅助
 │   ├── workflow-test-utils.ts  # 工作流测试的日志捕获、作用域与等待辅助
 │   ├── chat-history-test-utils.ts # 框架历史查询夹具，覆盖缓冲滚动、真实时间和实际发送归属

@@ -121,7 +121,7 @@ const createHarness = (
     )
 
     return {
-        savedProfiles,
+        service, existingProfiles, savedProfiles,
         reviewedProfiles,
         debugMessages,
         invocations,
@@ -135,6 +135,15 @@ const createHarness = (
         }
     }
 }
+
+it('renders the returned profiles in order and omits empty content', async () => {
+    const { service, existingProfiles } = createHarness({ existingSourceMemoryIds: [] })
+    const first = existingProfiles[0]
+    existingProfiles.unshift({ ...first, speakerKey: 'b', speakerLabel: '小林', content: '喜欢摄影' },
+        { ...first, speakerKey: 'c', content: ' ' })
+    assert.equal(await service.renderForSpeakers('preset-1', ['b', 'c', '张三']),
+        '## 小林的人物画像\n喜欢摄影\n\n## 张三的人物画像\n旧画像')
+})
 
 it('accepts manual user profile content without a length limit', () => {
     assert.equal(normalizeManualUserProfileContent('  手工画像  '), '手工画像')

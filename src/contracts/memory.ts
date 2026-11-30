@@ -71,10 +71,10 @@ export interface AgenticMemorySnapshotItem {
 export interface MemoryScope {
   conversationId: string
   presetId: string
-  presetLabel?: string
-  userId?: string
-  channelId?: string
-  guildId?: string
+  presetLabel?: string | undefined
+  userId?: string | undefined
+  channelId?: string | undefined
+  guildId?: string | undefined
   isDirect?: boolean
   platform?: string
 }
@@ -99,6 +99,7 @@ export interface LivingMemoryGetMessagesMemory {
 }
 
 export interface LivingMemoryTranscriptMessage {
+  identity?: { platform: string; speakerId: string }
   role: 'user' | 'assistant'
   speakerKey?: string
   speakerLabel: string
@@ -189,6 +190,10 @@ export interface PresetSpeakerInput {
   speakerLabel: string
   speakerId?: string | null
   platform?: string | null
+}
+
+export interface MemorySpeaker extends Omit<PresetSpeakerInput, 'presetId'> {
+  speakerAliases?: string[]
 }
 
 /**
@@ -337,6 +342,17 @@ export type LivingMemoryPresetExport =
   | LivingMemoryPresetExportV4
   | LivingMemoryPresetExportV5
   | LivingMemoryPresetExportV6
+
+/** 导入文件外层格式，浏览器预览和服务端导入共用。 */
+export function isPresetExportEnvelope(value: unknown): value is {
+  version: number; sourcePresetId: string; entries: unknown[]; userProfiles: unknown[]; presetSpeakers: unknown[]
+} {
+  if (!value || typeof value !== 'object') return false
+  const data = value as Record<string, unknown>
+  return typeof data.version === 'number' && [1, 2, 3, 4, 5, 6].includes(data.version) &&
+    typeof data.sourcePresetId === 'string' && data.sourcePresetId.trim().length > 0 &&
+    Array.isArray(data.entries) && Array.isArray(data.userProfiles) && Array.isArray(data.presetSpeakers)
+}
 
 export interface LivingMemoryPresetImportSummary {
   entries: number

@@ -44,12 +44,12 @@ export const registerLivingMemoryTools = (
     const enabled = new Set(options.enabled)
     const tools: ToolDefinition<any>[] = [
         createSearchMemoryTool(providers, options.resolveRoute),
-        createGetMessagesTool(providers),
+        createGetMessagesTool(providers, options.resolveRoute),
         createCreateMemoryTool(providers, options.createToolMaxMemories, options.resolveRoute),
-        createUpdateMemoryTool(providers),
-        createMergeMemoriesTool(providers),
-        createSplitMemoryTool(providers),
-        createDeleteMemoryTool(providers)
+        createUpdateMemoryTool(providers, options.resolveRoute),
+        createMergeMemoriesTool(providers, options.resolveRoute),
+        createSplitMemoryTool(providers, options.resolveRoute),
+        createDeleteMemoryTool(providers, options.resolveRoute)
     ]
     return tools
         .filter((tool) => enabled.has(tool.name))

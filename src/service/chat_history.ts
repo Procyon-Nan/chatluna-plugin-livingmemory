@@ -16,8 +16,8 @@ export interface ChatHistoryEntry extends Pick<ObservedMessage, 'content' | 'quo
     position: number
     messageId: string
     platform: string
-    userId?: string
-    name?: string
+    userId?: string | undefined
+    name?: string | undefined
     timestamp: number
     role: 'user' | 'assistant'
     source?: SourcePeer | undefined
@@ -130,7 +130,7 @@ export class LivingMemoryChatHistory {
         return entries.reverse()
     }
 
-    locateUser(key: string, message: { id: string; externalId?: string; routeId?: string }, after = -1) {
+    locateUser(key: string, message: { id: string; externalId?: string | undefined; routeId?: string | undefined }, after = -1) {
         let candidate: ObservedMessage | undefined
         let ambiguous = false
         for (const row of this.positioned(key)) {
@@ -180,6 +180,7 @@ export function toHistoryTranscriptMessages(
             stripSpeakerPrefix: false
         })
         if (result.message === null) throw new Error(`聊天消息转写失败：${entry.messageId} / ${result.reason}`)
+        if (!assistant && entry.userId) result.message.identity = { platform: entry.platform, speakerId: entry.userId }
         return result.message
     })
 }

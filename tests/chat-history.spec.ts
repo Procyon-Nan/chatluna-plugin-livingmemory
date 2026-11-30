@@ -137,3 +137,13 @@ describe('LivingMemoryChatHistory', () => {
         assert.equal((await history.after({ ...historyScope }, -1)).some(x => x.role === 'assistant'), false)
     })
 })
+
+it('keeps both identities for identical nicknames and gives a current nickname precedence over an alias', () => {
+    const message = { role: 'user' as const, speakerLabel: '小林', contentLines: ['你好'], createdAt: new Date() }
+    const formatter = new LivingMemoryMessageFormatter()
+    const messages = ['a','b'].map(speakerKey => ({ ...message, speakerKey }))
+    const sameName = formatter.toExtractionPayload(messages)
+    assert.throws(() => resolveSpeakerKeysByLabels(['小林'], sameName.speakers), /ambiguous speaker label/)
+    const renamed = formatter.toExtractionPayload([...messages, { ...message, speakerKey: 'b', speakerLabel: '乙' }])
+    assert.deepEqual(resolveSpeakerKeysByLabels(['小林'], renamed.speakers), ['a'])
+})

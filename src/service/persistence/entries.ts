@@ -1,3 +1,5 @@
+import { clampPage, clampPageSize, createMemoryListFacets } from '../../query.ts'
+import type { MemoryListFilter, MemoryListQuery } from '../../contracts/rpc.ts'
 import { MemoryInputError, missingMemory } from '../memory/errors.ts'
 import { randomUUID } from 'node:crypto'
 import { $ } from '@cordisjs/plugin-database'
@@ -90,6 +92,46 @@ export class LivingMemoryEntryRepository {
         )
 
         return entries.map(normalizeEntryRecord)
+    }
+
+    private filteredEntries(filter: MemoryListFilter) {
+        const rows = this.database.select('living_memory_entry', { presetId: filter.presetId })
+        if (filter.status && filter.status !== 'all') rows.where({ status: filter.status })
+        if (filter.type) rows.where({ type: filter.type })
+        if (filter.speakerKey != null) rows.where({ speakerKeys: { $el: filter.speakerKey } })
+        return rows.orderBy('updatedAt', 'desc').orderBy('id', 'asc')
+    }
+
+    async listMemorySelection(filter: MemoryListFilter) {
+        const rows = this.filteredEntries(filter)
+        const keyword = filter.keyword?.trim().toLowerCase()
+        if (!keyword) return rows.execute(['id', 'status'])
+        // JSON 关键词逐项做子串匹配；仅投影匹配字段，不读取原始对话。
+        const candidates = await rows.execute(['id', 'status', 'content', 'summary', 'sentiment', 'keywords'])
+        return candidates.filter(row => [row.content, row.summary, row.sentiment, ...row.keywords]
+            .some(text => text?.toLowerCase().includes(keyword))).map(({ id, status }) => ({ id, status }))
+    }
+
+    async listMemoryPage(query: MemoryListQuery) {
+        const page = clampPage(query.page)
+        const pageSize = clampPageSize(query.pageSize)
+        const start = (page - 1) * pageSize
+        const groups = await this.database.select('living_memory_entry', { presetId: query.presetId })
+            .groupBy(['status', 'type'], { count: row => $.count(row.id) }).execute()
+        const facets = createMemoryListFacets(groups)
+        if (query.keyword?.trim()) {
+            const matches = await this.listMemorySelection(query)
+            const ids = matches.slice(start, start + pageSize).map(row => row.id)
+            const entries = await this.getEntriesByPresetAndIds(query.presetId, ids)
+            const byId = new Map(entries.map(row => [row.id, row]))
+            return { page, pageSize, facets, total: matches.length, items: ids.flatMap(id => byId.get(id) ?? []) }
+        }
+
+        const [total, rows] = await Promise.all([
+            this.filteredEntries(query).execute(row => $.count(row.id)),
+            this.filteredEntries(query).limit(start, pageSize).execute(memoryEntryFields)
+        ])
+        return { page, pageSize, facets, total, items: rows.map(normalizeEntryRecord) }
     }
 
     async listArchivedEntriesBefore(presetId: string, updatedBefore: Date) {

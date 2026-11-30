@@ -1,3 +1,4 @@
+import { PresetTasks } from './workflows/preset_tasks.ts'
 import { ModelError } from '@chatluna/ai'
 import type { Context } from 'cordis'
 import type {
@@ -60,10 +61,8 @@ const compareEntriesByProfilePriority = (
     +right.updatedAt - +left.updatedAt
 
 export class LivingMemoryUserProfileService {
+    readonly tasks = new PresetTasks()
     private readonly queue = new SerialTaskQueue()
-    private readonly controller = new AbortController()
-    private readonly tasks = new Set<Promise<UserProfileGenerationResult>>()
-
     constructor(
         private readonly ctx: Context,
         private readonly config: LivingMemoryUserProfileConfig,
@@ -78,9 +77,7 @@ export class LivingMemoryUserProfileService {
         speakerKeys?: string[],
         options: { force?: boolean } = {}
     ): Promise<UserProfileGenerationResult> {
-        this.controller.signal.throwIfAborted()
-        const task = this.queue.run(presetId, async () => {
-            const signal = this.controller.signal
+        return this.tasks.run(presetId, signal => this.queue.run(presetId, async () => {
             signal.throwIfAborted()
             this.logger.diagnosticSummary(() => ({
                 event: '人物画像生成开始',
@@ -97,16 +94,11 @@ export class LivingMemoryUserProfileService {
                 detail: `预设：${presetId}; ${result.detail}`
             }))
             return result
-        })
-        this.tasks.add(task)
-        try {
-            return await task
-        } finally {
-            this.tasks.delete(task)
-        }
+        }))
     }
 
     queueGeneration(presetId: string, speakerKeys?: string[]) {
+        if (this.tasks.blocked(presetId)) return
         void this.regenerate(presetId, speakerKeys).catch((error) => {
             this.logger.summary(
                 '人物画像生成失败',
@@ -118,8 +110,7 @@ export class LivingMemoryUserProfileService {
     }
 
     async stop() {
-        this.controller.abort(new Error('人物画像服务正在停止。'))
-        await Promise.allSettled([...this.tasks])
+        await this.tasks.stop('人物画像服务正在停止。')
     }
 
     private async generate(
@@ -173,14 +164,12 @@ export class LivingMemoryUserProfileService {
                 presetId,
                 profileGroups.map((group) => group.speakerKey)
             )
-        // 逆序写入 Map，使仓储返回的首行与 replaceUserProfile 的写入目标一致。
         const existingProfileByKey = new Map(
-            existingProfiles
-                .reverse()
-                .map((profile) => [profile.speakerKey, profile])
+            existingProfiles.map(profile => [profile.speakerKey, profile])
         )
         for (const group of profileGroups) {
-            group.existingProfile = existingProfileByKey.get(group.speakerKey)
+            const existing = existingProfileByKey.get(group.speakerKey)
+            if (existing) group.existingProfile = existing
         }
         const pendingGroups = profileGroups.filter(
             (group) => force || !this.isProfileUpToDate(group)
@@ -406,31 +395,10 @@ export class LivingMemoryUserProfileService {
     }
 
     async renderForSpeakers(presetId: string, speakerKeys: string[]) {
-
-        const orderedKeys = [
-            ...new Set(speakerKeys.map((key) => key.trim()).filter(Boolean))
-        ]
-        if (orderedKeys.length === 0) {
-            return ''
-        }
-
-        const profiles = await this.repository.listUserProfilesBySpeakerKeys(
-            presetId,
-            orderedKeys
-        )
-        const profileByKey = new Map(
-            profiles.map((profile) => [profile.speakerKey, profile])
-        )
-
-        return orderedKeys
-            .map((key) => profileByKey.get(key))
-            .filter((profile): profile is NonNullable<typeof profile> => {
-                return profile != null && profile.content.trim().length > 0
-            })
-            .map(
-                (profile) =>
-                    `${profile.speakerLabel}的人物画像：\n${profile.content}`
-            )
+        const profiles = await this.repository.listUserProfilesBySpeakerKeys(presetId, speakerKeys)
+        return profiles
+            .filter(profile => profile.content.trim())
+            .map(profile => `## ${profile.speakerLabel}的人物画像\n${profile.content}`)
             .join('\n\n')
     }
 }

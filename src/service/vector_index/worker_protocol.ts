@@ -76,8 +76,8 @@ export interface VectorIndexMutation {
 
 export interface VectorIndexFilter {
     presetId: string
-    conversationId?: string
-    excludedMemoryIds?: string[]
+    conversationId?: string | undefined
+    excludedMemoryIds?: string[] | undefined
     types: MemoryEntryType[] | null
     memoryStatus: MemorySearchStatus
 }

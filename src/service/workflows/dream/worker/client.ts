@@ -13,7 +13,7 @@ import type {
 interface PendingRequest {
     resolve: (response: DreamWorkerResponse) => void
     reject: (error: Error) => void
-    onProgress?: DreamWorkerProgressHandler
+    onProgress: DreamWorkerProgressHandler | undefined
 }
 
 const deserializeError = (serialized: DreamWorkerError) => {
@@ -32,7 +32,7 @@ export interface DreamWorkerClientOptions {
 
 export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
     private readonly workerPath: string
-    private readonly onFailure?: (error: Error) => void
+    private readonly onFailure: DreamWorkerClientOptions['onFailure']
     private worker: Worker | null = null
     private readonly pending = new Map<number, PendingRequest>()
     private nextRequestId = 1

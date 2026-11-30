@@ -1,3 +1,4 @@
+import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryDreamJobRunner } from './job_runner.ts'
 import type { LivingMemoryLogger } from '../../logging/logger.ts'
 import type {
@@ -18,11 +19,10 @@ export type DreamCoordinatorRepository = Pick<
 }
 
 export class LivingMemoryDreamCoordinator {
+    readonly tasks = new PresetTasks()
     private readonly queue = new SerialTaskQueue()
     private readonly pendingByPreset = new Map<string, number>()
     private readonly runningJobs = new Map<string, string>()
-    private readonly controller = new AbortController()
-    private readonly tasks = new Set<Promise<void>>()
 
     constructor(
         private readonly jobRunner: Pick<LivingMemoryDreamJobRunner, 'run'>,
@@ -31,7 +31,7 @@ export class LivingMemoryDreamCoordinator {
     ) {}
 
     start(presetId: string): Promise<DreamTriggerResult> {
-        this.controller.signal.throwIfAborted()
+        this.tasks.assertAvailable(presetId)
         if (this.pendingByPreset.has(presetId)) {
             return Promise.resolve({
                 success: true,
@@ -40,59 +40,49 @@ export class LivingMemoryDreamCoordinator {
                 runningJobId: this.runningJobs.get(presetId)
             })
         }
-        let task!: Promise<void>
-        const started = new Promise<DreamTriggerResult>((resolve, reject) => {
-            task = this.enqueue(presetId, async () => {
-                try {
-                    this.controller.signal.throwIfAborted()
-                    const count =
-                        await this.repository.countActiveEntries(presetId)
-                    if (count < DREAM_MIN_ACTIVE_MEMORY_COUNT) {
-                        resolve({
-                            success: true,
-                            started: false,
-                            reason: 'insufficient-memories'
-                        })
-                        return
-                    }
-                    await this.runJob(presetId, { mode: 'full' }, () =>
-                        resolve({ success: true, started: true })
-                    )
-                } catch (error) {
-                    reject(error)
-                    throw error
+        const started = Promise.withResolvers<DreamTriggerResult>()
+        const task = this.enqueue(presetId, async signal => {
+            try {
+                signal.throwIfAborted()
+                const count = await this.repository.countActiveEntries(presetId)
+                if (count < DREAM_MIN_ACTIVE_MEMORY_COUNT) {
+                    started.resolve({ success: true, started: false, reason: 'insufficient-memories' })
+                    return
                 }
-            })
-        })
-        return started.then(
-            async (result) => {
-                if (!result.started) await task
-                return result
-            },
-            async (error) => {
-                await task
+                await this.runJob(presetId, { mode: 'full' }, signal, () =>
+                    started.resolve({ success: true, started: true })
+                )
+            } catch (error) {
+                started.reject(error)
                 throw error
             }
-        )
+        })
+        // 真正开跑就返回；未启动时先释放预设锁，使调用方可以立即重试。
+        return started.promise.then(async result => {
+            if (!result.started) await task
+            return result
+        }, async error => {
+            await task
+            throw error
+        })
     }
 
     queueAfterExtraction(presetId: string, memoryIds: string[]) {
-        if (this.controller.signal.aborted) return
-        void this.enqueue(presetId, async () => {
-            if (this.controller.signal.aborted) return
-            await this.runJob(presetId, { mode: 'post-extraction', memoryIds })
+        if (this.tasks.blocked(presetId)) return
+        void this.enqueue(presetId, async signal => {
+            await this.runJob(presetId, { mode: 'post-extraction', memoryIds }, signal)
         })
     }
 
-    private enqueue(presetId: string, run: () => Promise<void>) {
+    private enqueue(presetId: string, run: (signal: AbortSignal) => Promise<void>) {
         this.pendingByPreset.set(
             presetId,
             (this.pendingByPreset.get(presetId) ?? 0) + 1
         )
-        const task = this.queue
+        return this.tasks.run(presetId, signal => this.queue
             .run(presetId, async () => {
                 try {
-                    await run()
+                    await run(signal)
                 } finally {
                     // 预设锁覆盖整个运行，任务结算后才允许下一次启动。
                     const remaining = this.pendingByPreset.get(presetId)! - 1
@@ -107,20 +97,15 @@ export class LivingMemoryDreamCoordinator {
                     'error',
                     error
                 )
-            })
-            .finally(() => {
-                this.tasks.delete(task)
-            })
-        this.tasks.add(task)
-        return task
+            }))
     }
 
     private async runJob(
         presetId: string,
         input: DreamRunInput,
+        signal: AbortSignal,
         onStarted?: () => void
     ) {
-        const signal = this.controller.signal
         signal.throwIfAborted()
         const recovered = await this.repository.markStaleRunningJobsAsFailed(
             { presetId, kind: 'dream' },
@@ -153,7 +138,6 @@ export class LivingMemoryDreamCoordinator {
     }
 
     async stop() {
-        this.controller.abort(new Error('Dream 服务正在停止。'))
-        await Promise.allSettled([...this.tasks])
+        await this.tasks.stop('Dream 服务正在停止。')
     }
 }

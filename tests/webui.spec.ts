@@ -104,6 +104,7 @@ const withWebUI = async (
 ) => {
     await withLivingMemoryRepository(async (ctx, repository) => {
         const ui = createWebUI()
+        ctx.on('livingmemory/change', () => ui.emit('livingmemory/change'))
         livingMemoryWebUI(
             {
                 effect: ctx.effect.bind(ctx),

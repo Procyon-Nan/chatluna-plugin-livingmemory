@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from 'cordis'
 import Routing from '@chatluna/routing'
-import SchemaRegistry from '@chatluna/ui-schema-registry'
 import { Schema } from '@chatluna/schema'
 import { routeIdOf } from '@chatluna/satori'
 import { inject } from '../src/index.ts'
@@ -11,7 +10,6 @@ import { registerRouteSettings, routeSettings } from '../src/routing.ts'
 test('LivingMemory rules load independently, inherit global settings and apply edits live', async (t) => {
     const ctx = new Context()
     t.after(() => ctx.fiber.dispose())
-    await ctx.plugin(SchemaRegistry)
     await ctx.plugin(Routing)
     ctx.provide('chat_observer')
     // 群地址已由 Agent 提供；即使 observer 没有任何消息也应匹配群规则。
@@ -19,7 +17,8 @@ test('LivingMemory rules load independently, inherit global settings and apply e
     const room = { platform: 'test', selfId: 'bot', guild: 'g', channel: 'c', isDirect: false }
     registerRouteSettings(ctx)
     assert.ok(!inject.some(key => String(key) === 'memory'))
-    const section = (await ctx.schemas.sections('routing')).find(section => section.id === 'livingmemory')
+    const section = ctx.routing.namespace('livingmemory')
+    assert.equal(section?.schema.meta.label, 'LivingMemory')
     assert.equal(section?.tab, 'rules.capabilities')
     assert.equal(section?.schema.dict?.extractionIncludeOverheard.meta.chat, 'group')
     assert.equal(routeSettings(ctx, 'c').extractionWindowMessages, 60)
@@ -52,9 +51,8 @@ test('LivingMemory rules load independently, inherit global settings and apply e
     assert.equal(routeSettings(ctx, 'c', room, route).enableConversationIsolation, true)
     assert.equal(routeSettings(ctx, 'c', room).enableConversationIsolation, true)
     // A second capability owns its own namespace, even with both enabled on the same rule.
-    const unregister = ctx.schemas.section({
-        surface: 'routing', id: 'memory', key: 'memory', title: 'Memory', order: 30,
-        tab: 'rules.capabilities', schema: Schema.object({ enabled: Schema.boolean().default(false) })
+    const unregister = ctx.routing.define('memory', {
+        schema: Schema.object({ enabled: Schema.boolean().default(false) })
     })
     await ctx.routing.save({ id: 'global', values: { memory: { enabled: true }, livingmemory: { extractionWindowMessages: 0 } } })
     assert.equal(routeSettings(ctx, 'c', room).extractionWindowMessages, 0)
@@ -69,7 +67,6 @@ test('LivingMemory rules load independently, inherit global settings and apply e
 test('only the private peer can match a user rule, including on a shared conversation', async (t) => {
     const ctx = new Context()
     t.after(() => ctx.fiber.dispose())
-    await ctx.plugin(SchemaRegistry)
     await ctx.plugin(Routing)
     const dm = { platform: 'test', selfId: 'bot', userId: 'bob', isDirect: true }
     const other = { ...dm, userId: 'alice' }

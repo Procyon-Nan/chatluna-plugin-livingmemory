@@ -1,3 +1,4 @@
+import { PresetTasks } from '../src/service/workflows/preset_tasks.ts'
 import assert from 'node:assert/strict'
 import type {
     AgenticMemorySnapshotItem,
@@ -482,4 +483,31 @@ it('cancels an in-flight recall without recording a failed job', async () => {
     await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(jobStore.jobs, [])
+})
+
+it('discards an in-flight snapshot when clearing a preset or resetting its conversation', async () => {
+    for (const reset of ['preset', 'conversation']) {
+        const entered = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        const saved: string[] = []
+        const coordinator = createCoordinator({
+            run: async () => { entered.resolve(); await release.promise; return createSnapshotItem('旧内容') },
+            repository: { upsertSnapshot: async () => { saved.push('saved') } }
+        })
+        try {
+            await coordinator.queue(coordinator.rules, scope, chatHistory, 1)
+            await entered.promise
+            const clearing = reset === 'preset'
+                ? PresetTasks.clear(scope.presetId, [coordinator.tasks], async () => { saved.push('cleared') })
+                : coordinator.clearByConversation(scope.conversationId)
+            release.resolve()
+            await clearing
+            assert.deepEqual(saved, reset === 'preset' ? ['cleared'] : [])
+            await coordinator.queue(coordinator.rules, scope, chatHistory, 2)
+            await waitFor(() => saved.includes('saved'), 'new recall after reset')
+        } finally {
+            release.resolve()
+            await coordinator.stop()
+        }
+    }
 })

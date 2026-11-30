@@ -3,8 +3,8 @@ import type { MemoryScope } from '../../contracts/memory.ts'
 import { toError } from '../shared/utils.ts'
 
 type LogScope = Partial<
-    Pick<MemoryScope, 'presetId' | 'conversationId' | 'isDirect' | 'userId' | 'guildId' | 'channelId'>
->
+    Pick<MemoryScope, 'presetId' | 'isDirect' | 'userId' | 'guildId' | 'channelId'>
+> & { conversationId?: string | undefined }
 
 export interface LivingMemoryLogFields extends Record<string, unknown>, LogScope {
     model?: string

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { Context } from 'cordis'
 import Routing from '@chatluna/routing'
-import SchemaRegistry from '@chatluna/ui-schema-registry'
 import { routeIdOf } from '@chatluna/satori'
 import { registerRouteSettings, routeSettings, ROUTE_SCHEMA } from '../src/routing.ts'
 import type { SnapshotRepository } from '../src/contracts/workflows.ts'
@@ -27,6 +26,7 @@ const settle = async () => {
 const model = { provider: ProviderId('test'), model: ModelId('chat') }
 
 function createHarness(config: {
+    debug?: boolean
     conversationKey?: string
     overheard?: boolean
     extractionWindow?: number
@@ -44,6 +44,8 @@ function createHarness(config: {
     const profiles: string[][] = []
     const order: string[] = []
     let snapshotText = ''
+    let profileText = '测试画像'
+    const committed = new WeakMap<Agent, ChatMessage[]>()
     let presetId: string | undefined = 'preset-1'
     let headPresetId: string | undefined = presetId
     let liveAgent: Agent | undefined
@@ -51,7 +53,7 @@ function createHarness(config: {
     let drainGate: Promise<unknown> = Promise.resolve()
     let currentGate: Promise<unknown> = Promise.resolve()
     let scopeLookups = 0
-    const captured = createCapturedLogger(false)
+    const captured = createCapturedLogger(config.debug ?? false)
     const emit = (name: string, payload: unknown) => {
         return Promise.all((listeners.get(name) ?? []).map(listener => listener(payload)))
     }
@@ -96,7 +98,7 @@ function createHarness(config: {
             },
             clearByConversation: () => {}
         } as never,
-        userProfiles: { renderForSpeakers: async (_preset: string, keys: string[]) => { profiles.push(keys); return keys.length ? '测试画像' : '' } } as never,
+        userProfiles: { renderForSpeakers: async (_preset: string, keys: string[]) => { profiles.push(keys); return keys.length ? profileText : '' } } as never,
         repository: config.snapshots ?? { getLatestSnapshotByScope: async () => snapshotText === '' ? undefined : {
             items: [{ finalText: snapshotText, matchedMemories: [], toolCallSummary: { searchTexts: [], searchKeywords: [], maxCandidates: 0 } }]
         } as never },
@@ -111,19 +113,31 @@ function createHarness(config: {
         }))
     })
     const dispose = hooks.register()
-    const agent = (turn = 1, engine?: string) => ({
-        options: { conversationKey: framework.conversationKey, presetId, engine },
-        session: { id: sessionId, lastTurn: turn },
-        pending: []
-    }) as unknown as Agent
+    const agent = (turn = 1, engine?: string) => {
+        const messages: ChatMessage[] = []
+        const instance = {
+            options: { conversationKey: framework.conversationKey, presetId, engine },
+            session: { id: sessionId, lastTurn: turn, messages: () => messages },
+            pending: []
+        } as unknown as Agent
+        committed.set(instance, messages)
+        return instance
+    }
     const user = (position: number) => ChatMessage.user('chat', { meta: { externalId: `m-${position}` } })
+    function admit(agent: Agent, turn: number, ...messages: ChatMessage[]) {
+        committed.get(agent)!.push(...messages.map(message => ({ ...message, meta: { ...message.meta, turn } })))
+    }
+    async function open(event: string, agent: Agent, turn: number, input: number | ChatMessage[]) {
+        const batch = typeof input === 'number' ? [user(input)] : input
+        await emit(event, { agent, turn, input: batch, signal: new AbortController().signal })
+        admit(agent, turn, ...batch)
+    }
     return {
-        framework, hooks, recalls, profiles, extractions, cleared, order, dispose, agent, user,
+        framework, hooks, recalls, profiles, extractions, cleared, order, dispose, agent, user, admit,
+        info: captured.info,
         warnings: captured.warnings,
         get scopeLookups() { return scopeLookups },
-        engineTurn: (agent: Agent, turn: number, input: number | ChatMessage[]) => emit('chatluna/engine-turn', {
-            agent, turn, input: typeof input === 'number' ? [user(input)] : input
-        }),
+        engineTurn: (agent: Agent, turn: number, input: number | ChatMessage[]) => open('chatluna/engine-turn', agent, turn, input),
         input: (agent: Agent, message: ChatMessage, state: 'queued' | 'dropped' | 'taken') => {
             const pending = agent.pending as ChatMessage[]
             if (state === 'queued') pending.push(message)
@@ -134,15 +148,12 @@ function createHarness(config: {
             }
             return emit('chatluna/agent-input', { agent, message, state })
         },
-        begin: (agent: Agent, input: number | ChatMessage[]) => emit('agent/before-turn', {
-            agent, turn: agent.session.lastTurn, input: typeof input === 'number' ? [user(input)] : input,
-            signal: new AbortController().signal
-        }),
+        begin: (agent: Agent, input: number | ChatMessage[]) => open('agent/before-turn', agent, agent.session.lastTurn, input),
         request: async (agent: Agent, history: readonly ChatMessage[] = [], attempt = 1) => {
             const messages = Object.freeze([...history])
             const appended: ChatMessage[] = []
             await emit('agent/before-request', {
-                agent, messages, attempt,
+                agent, messages, attempt, signal: new AbortController().signal,
                 append: (...items: ChatMessage[]) => appended.push(...items)
             })
             return [...messages, ...appended]
@@ -169,6 +180,7 @@ function createHarness(config: {
                 reason: sessionId === previous.sessionId ? 'preset' : 'reset'
             })
         },
+        setProfile: (text: string) => { profileText = text },
         setSnapshot: (text: string) => { snapshotText = text },
         setHeadPreset: (value: string | undefined) => { headPresetId = value },
         setLiveAgent: (value: Agent | undefined) => { liveAgent = value },
@@ -225,7 +237,7 @@ describe('LivingMemoryConversationHooks', () => {
                 const agent = h.agent()
                 await h.begin(agent, 1)
                 const [injection] = await h.request(agent)
-                assert.equal(contentText(injection.content), `<memory>\n${expected}\n</memory>`)
+                assert.equal(contentText(injection.content), `<memory>\n- ${expected}\n</memory>`)
                 await h.send([2])
                 await h.observed(2, 'answer', { self: true })
                 await h.turn(agent)
@@ -234,7 +246,19 @@ describe('LivingMemoryConversationHooks', () => {
         })
     })
 
-    it('appends one snapshot with profiles and reuses it after tools and on retry', async () => {
+    it('logs the injection only when the request receives it', async () => {
+        const h = createHarness({ debug: true })
+        const agent = h.agent()
+        h.setSnapshot('已保存的快照')
+        await h.begin(agent, 1)
+        assert.equal((await h.request(agent)).length, 1)
+        const pending = h.request(agent)
+        h.switch('preset-2')
+        assert.deepEqual(await pending, [])
+        assert.equal(h.info.filter(line => line.includes('记忆注入')).length, 1)
+    })
+
+    it('refreshes the snapshot and profile bodies after a tool and on retry without changing history', async () => {
         const h = createHarness({ rules: { enableUserProfileInjection: true } })
         await h.observed(1, '问')
         h.setSnapshot('用户喜欢红茶')
@@ -245,16 +269,23 @@ describe('LivingMemoryConversationHooks', () => {
         const first = await h.request(agent, history)
         assert.deepEqual(first.slice(0, -1), [user])
         const snapshot = first[1]
-        assert.equal(contentText(snapshot.content), '<memory>\n用户喜欢红茶\n</memory>\n\n<users_profile>\n测试画像\n</users_profile>')
+        assert.equal(contentText(snapshot.content), '<memory>\n- 用户喜欢红茶\n</memory>\n\n<users_profile>\n测试画像\n</users_profile>')
 
-        h.setSnapshot('更新后的记忆')
+        h.setSnapshot('更新后的第一条\r\n\n  第二条  ')
+        h.setProfile('更新后的画像')
         const callId = CallId('call-1')
         const toolCall = ChatMessage.assistant([{ type: 'tool-call', toolCallId: callId, toolName: 'lookup', input: {} }], model)
         const toolResult = ChatMessage.tool(callId, 'lookup', { type: 'text', value: '查询结果' })
         const afterTool = [user, toolCall, toolResult]
-        assert.deepEqual(await h.request(agent, afterTool), [...afterTool, snapshot])
-        assert.deepEqual(await h.request(agent, afterTool, 2), [...afterTool, snapshot])
-        assert.equal(h.profiles.length, 1)
+        const second = await h.request(agent, afterTool)
+        assert.deepEqual(second.slice(0, -1), afterTool)
+        assert.equal(contentText(second.at(-1)!.content), '<memory>\n- 更新后的第一条\n- 第二条\n</memory>\n\n<users_profile>\n更新后的画像\n</users_profile>')
+        h.setProfile('')
+        const retry = await h.request(agent, afterTool, 2)
+        assert.equal(contentText(retry.at(-1)!.content), '<memory>\n- 更新后的第一条\n- 第二条\n</memory>')
+        h.setSnapshot('')
+        assert.deepEqual(await h.request(agent, afterTool), afterTool)
+        assert.equal(h.profiles.length, 4)
     })
 
     it('reads new content on the next turn and stops appending after a preset switch', async () => {
@@ -265,7 +296,7 @@ describe('LivingMemoryConversationHooks', () => {
         h.setSnapshot('第一轮')
         await h.begin(agent, [first])
         const initial = await h.request(agent, [first])
-        assert.equal(contentText(initial[1].content), '<memory>\n第一轮\n</memory>')
+        assert.equal(contentText(initial[1].content), '<memory>\n- 第一轮\n</memory>')
         await h.turn(agent)
 
         h.setSnapshot('第二轮')
@@ -275,7 +306,7 @@ describe('LivingMemoryConversationHooks', () => {
         const history = [first, reply, second, notice]
         const sent = await h.request(agent, history)
         assert.deepEqual(sent.slice(0, -1), history)
-        assert.equal(contentText(sent.at(-1)!.content), '<memory>\n第二轮\n</memory>')
+        assert.equal(contentText(sent.at(-1)!.content), '<memory>\n- 第二轮\n</memory>')
 
         h.switch('preset-2')
         assert.deepEqual(await h.request(agent, history), history)
@@ -300,15 +331,15 @@ describe('LivingMemoryConversationHooks', () => {
         await h.observed(3, 'quick follow-up')
         await h.engineTurn(agent, 2, 3)
         const [old] = await h.request(agent)
-        assert.equal(contentText(old.content), '<memory>\nold\n</memory>')
+        assert.equal(contentText(old.content), '<memory>\n- old\n</memory>')
         gate.resolve()
         await saved.promise
-        assert.deepEqual(await h.request(agent), [old])
+        assert.equal(contentText((await h.request(agent))[0].content), '<memory>\n- updated\n</memory>')
         await h.turn(agent)
         await h.observed(4, 'next question')
         await h.engineTurn(agent, 3, 4)
         const [updated] = await h.request(agent)
-        assert.equal(contentText(updated.content), '<memory>\nupdated\n</memory>')
+        assert.equal(contentText(updated.content), '<memory>\n- updated\n</memory>')
     })
 
     it('leaves existing history untouched when there is nothing to append', async () => {
@@ -611,6 +642,43 @@ const foldedChat = (id: number, sender: string, wake?: { by: string; reason: str
     ChatMessage.user('chat', { meta: { externalId: 'm-' + id, sender: { id: sender }, wake: wake && { ...wake } } })
 const direct = { by: 'chat', reason: 'at-me', direct: true } as const
 
+it('limits pre-wake speakers to the configured window even in a folded opening batch', async () => {
+    const h = createHarness({ rules: { enableUserProfileInjection: true, recallHistoryMessages: 1 } })
+    await h.observed(1, 'before', { userId: 'alice' })
+    await h.observed(2, 'wake', { userId: 'bob' })
+    await h.observed(3, 'after', { userId: 'carol' })
+    const before = absorb(undefined, foldedChat(1, 'alice'), 1)
+    const wake = absorb(before, foldedChat(2, 'bob', direct), 2)
+    const batch = absorb(wake, foldedChat(3, 'carol'), 3)
+    const agent = h.agent()
+    await h.begin(agent, [batch])
+    await h.request(agent)
+    assert.deepEqual(h.profiles.flat(), ['bob', 'carol'].map(id => createSpeakerKey('onebot', id)))
+    h.admit(agent, 1, foldedChat(4, 'alice'))
+    await h.request(agent)
+    assert.deepEqual(h.profiles.at(-1), ['bob', 'carol', 'alice'].map(id => createSpeakerKey('onebot', id)))
+})
+
+it('adds a new group speaker only when their input is admitted between model steps', async () => {
+    const h = createHarness({ rules: { enableUserProfileInjection: true, recallHistoryMessages: 2 } })
+    await h.observed(1, 'earlier', { userId: 'bob' })
+    await h.observed(2, 'wake', { userId: 'alice' })
+    const agent = h.agent()
+    await h.begin(agent, 2)
+    const next = foldedChat(3, 'carol')
+    await h.observed(3, 'follow-up', { userId: 'carol' })
+    await h.input(agent, next, 'queued')
+    await h.request(agent)
+    const initial = ['bob', 'alice'].map(id => createSpeakerKey('onebot', id))
+    assert.deepEqual(h.profiles.at(-1), initial)
+
+    const batch = absorb(absorb(undefined, next, 3), foldedChat(4, 'carol'), 4)
+    h.admit(agent, 1, ChatMessage.user('formatted group input', { meta: { raw: batch.content } }))
+    const result = ChatMessage.tool(CallId('lookup-1'), 'lookup', { type: 'text', value: 'found' })
+    await h.request(agent, [result])
+    assert.deepEqual(h.profiles.at(-1), [...initial, createSpeakerKey('onebot', 'carol')])
+})
+
 it('freezes Alice’s triggering window on enqueue across folded inputs, buffer rollover and model steps', async () => {
     const h = createHarness({ rules: {
         enableUserProfileInjection: true, enableConversationIsolation: true, recallHistoryMessages: 2
@@ -634,15 +702,16 @@ it('freezes Alice’s triggering window on enqueue across folded inputs, buffer 
     assert.equal(h.hooks.contextForTurn(a)?.settings.enableConversationIsolation, true)
 
     await h.observed(3, 'queued next', { userId: 'alice' })
-    const first = await h.request(a, [h.user(3)])
+    const first = await h.request(a, [batch])
     assert.equal(contentText(first.at(-1)!.content), '<users_profile>\n测试画像\n</users_profile>')
-    assert.equal((await h.request(a)).at(-1), first.at(-1))
-    assert.deepEqual(h.profiles, [['dave', 'alice'].map(id => createSpeakerKey('onebot', id))])
+    assert.equal(contentText((await h.request(a)).at(-1)!.content), contentText(first.at(-1)!.content))
+    const participants = ['dave', 'alice', 'bob'].map(id => createSpeakerKey('onebot', id))
+    assert.deepEqual(h.profiles, [participants, participants])
 
     // Bob 留在频道历史中，下次有真实触发时可进入该轮窗口。
     await h.engineTurn(a, 2, 3)
     await h.request(a)
-    assert.deepEqual(h.profiles[1], ['bob', 'alice'].map(id => createSpeakerKey('onebot', id)))
+    assert.deepEqual(h.profiles.at(-1), ['bob', 'alice'].map(id => createSpeakerKey('onebot', id)))
     assert.equal(h.recalls.length, 0)
     h.switch('preset-2')
     assert.equal(h.hooks.contextForTurn(a), undefined)
@@ -669,10 +738,22 @@ const proactive = (reason: string) => ChatMessage.notice('timer', '[wake] ' + re
     meta: { wake: { by: 'timer', reason } }
 })
 
+it('uses the captured window for chat queued before a scheduled wake', async () => {
+    const h = createHarness({ rules: { enableUserProfileInjection: true, recallHistoryMessages: 1 } })
+    const agent = h.agent()
+    await h.observed(1, 'older', { userId: 'alice' })
+    await h.observed(2, 'latest', { userId: 'bob' })
+    const wake = proactive('check in')
+    await h.input(agent, wake, 'queued')
+    await h.observed(3, 'later', { userId: 'carol' })
+    await h.begin(agent, [foldedChat(1, 'alice'), foldedChat(2, 'bob'), wake, foldedChat(3, 'carol')])
+    await h.request(agent)
+    assert.deepEqual(h.profiles.flat(), ['bob', 'carol'].map(id => createSpeakerKey('onebot', id)))
+})
+
 it('matches a custom wake against the current channel rather than the group that opened the agent', async t => {
     const ctx = new Context()
     t.after(() => ctx.fiber.dispose())
-    await ctx.plugin(SchemaRegistry)
     await ctx.plugin(Routing)
     registerRouteSettings(ctx)
     const identity = { platform: 'test', selfId: 'bot', guildId: 'B', channelId: 'B', userId: 'person', isDirect: false }
@@ -697,7 +778,7 @@ it('keeps conversation snapshots available on an unaddressed custom wake without
     await h.begin(agent, [wake])
     assert.equal(h.recalls.length, 0)
     const [injection] = await h.request(agent)
-    assert.equal(contentText(injection.content), '<memory>\n该会话的快照\n</memory>')
+    assert.equal(contentText(injection.content), '<memory>\n- 该会话的快照\n</memory>')
 })
 
 it('uses the actual reply route for recall when a scheduled custom wake has no route', async () => {
@@ -718,7 +799,6 @@ it('uses the actual reply route for recall when a scheduled custom wake has no r
 it('uses the private peer for injection and waits for reply delivery to schedule memory work', async t => {
     const ctx = new Context()
     t.after(() => ctx.fiber.dispose())
-    await ctx.plugin(SchemaRegistry)
     await ctx.plugin(Routing)
     registerRouteSettings(ctx)
     const h = createHarness({ settingsOf: (...args) => routeSettings(ctx, ...args) })
@@ -743,7 +823,7 @@ it('uses the private peer for injection and waits for reply delivery to schedule
     agent.options.location = { platform: 'onebot', selfId: 'bot', isDirect: true }
     await h.begin(agent, 10)
     const [injection] = await h.request(agent)
-    assert.equal(contentText(injection.content), '<memory>\n已有快照\n</memory>\n\n<users_profile>\n测试画像\n</users_profile>')
+    assert.equal(contentText(injection.content), '<memory>\n- 已有快照\n</memory>\n\n<users_profile>\n测试画像\n</users_profile>')
     await h.send([11], 1, undefined, routeId)
     await h.observed(11, '回复', { self: true, routeId })
     assert.deepEqual([h.extractions.length, h.recalls.length], [0, 0])
@@ -754,7 +834,6 @@ it('uses the private peer for injection and waits for reply delivery to schedule
 it('uses the target DM rule on the first scheduled wake before any chat is observed', async (t) => {
     const ctx = new Context()
     t.after(() => ctx.fiber.dispose())
-    await ctx.plugin(SchemaRegistry)
     await ctx.plugin(Routing)
     registerRouteSettings(ctx)
     const dm = { platform: 'test', selfId: 'bot', guildId: 'g', channelId: 'private', isDirect: true, userId: 'bob' }
@@ -897,7 +976,7 @@ it('discards the queued turn context after a switch before engine-turn', async (
     assert.deepEqual(h.profiles.flat(), [])
 })
 
-it('keeps the group settings and leaves the window empty when the trigger was evicted', async () => {
+it('includes the admitted speakers when the observer has evicted the waking message', async () => {
     const h = createHarness({ rules: { enableUserProfileInjection: true, recallHistoryMessages: 1 } })
     await h.observed(1, 'alice', { userId: 'alice' })
     await h.observed(2, 'bob', { userId: 'bob' })
@@ -908,7 +987,7 @@ it('keeps the group settings and leaves the window empty when the trigger was ev
     assert.equal(h.hooks.contextForTurn(a)?.settings.enableUserProfileInjection, true)
     assert.equal(h.recalls.length, 0)
     await h.request(a)
-    assert.deepEqual(h.profiles.flat(), [])
+    assert.deepEqual(h.profiles.flat(), ['alice', 'bob'].map(id => createSpeakerKey('onebot', id)))
 })
 
 it('still injects profiles from the triggering window when recall is disabled', async () => {
@@ -919,6 +998,19 @@ it('still injects profiles from the triggering window when recall is disabled', 
     await h.engineTurn(a, 1, [foldedChat(1, 'alice', direct), foldedChat(2, 'bob')])
     h.framework.messages.splice(0)
     await h.request(a)
-    assert.deepEqual(h.profiles, [[createSpeakerKey('onebot', 'alice')]])
+    assert.deepEqual(h.profiles.flat(), ['alice', 'bob'].map(id => createSpeakerKey('onebot', id)))
     assert.equal(h.recalls.length, 0)
+})
+
+it('keeps an explicitly cleared engine preset empty even with the old preset in options and head', async () => {
+    const h = createHarness({ overheard: true })
+    const agent = h.agent(1, 'test-engine')
+    h.setLiveAgent(agent)
+    h.switch(undefined)
+    h.setHeadPreset('preset-1')
+    await h.observed(1, 'new message')
+    await h.engineTurn(agent, 1, 1)
+    assert.equal(h.hooks.contextForTurn(agent), undefined)
+    assert.equal(h.extractions.length, 0)
+    h.dispose()
 })

@@ -24,7 +24,6 @@ import { missingMemory } from '../errors.ts'
 import { mergeToolResult, splitToolResult } from './results.ts'
 import { resolveSpeakerKeysByLabels } from '../speaker_identity.ts'
 import {
-    agentOfTool,
     type ToolRouteResolver,
     toolContext,
     describeLivingMemoryToolScopeFailure,
@@ -32,8 +31,8 @@ import {
     resolveToolMemoryScope
 } from './tool_runtime.ts'
 
-function toolPresetId(call: ToolCallContext) {
-    const result = resolveToolMemoryPresetId(agentOfTool(call.agent))
+function toolPresetId(call: ToolCallContext, resolveRoute?: ToolRouteResolver) {
+    const result = resolveToolMemoryPresetId(toolContext(call, resolveRoute).presetId)
     if (!result.ok) throw new Error(describeLivingMemoryToolScopeFailure(result.reason))
     return result.presetId
 }
@@ -50,8 +49,8 @@ export const createCreateMemoryTool = (
         args: doc.schema,
         traits: { effect: 'write' },
         async run(input: { memories: ExtractedMemoryItem[] }, call: ToolCallContext) {
-            const { agent, routeId } = toolContext(call, resolveRoute)
-            const resolution = resolveToolMemoryScope(agent, routeId)
+            const { agent, routeId, presetId } = toolContext(call, resolveRoute)
+            const resolution = resolveToolMemoryScope(agent, presetId, routeId)
             if (resolution.ok === false) {
                 throw new Error(describeLivingMemoryToolScopeFailure(resolution.reason))
             }
@@ -73,7 +72,8 @@ export const createCreateMemoryTool = (
 }
 
 export const createUpdateMemoryTool = (
-    updates: LivingMemoryUpdateProvider & MemoryIdSource
+    updates: LivingMemoryUpdateProvider & MemoryIdSource,
+    resolveRoute?: ToolRouteResolver
 ): ToolDefinition<{ memoryId: string; memory: ExtractedMemoryItem }> =>
     defineTool({
         name: memoryUpdateTool.name,
@@ -81,7 +81,7 @@ export const createUpdateMemoryTool = (
         args: memoryUpdateTool.schema,
         traits: { effect: 'write' },
         async run(input: { memoryId: string; memory: ExtractedMemoryItem }, call: ToolCallContext) {
-            const presetId = toolPresetId(call)
+            const presetId = toolPresetId(call, resolveRoute)
 
             const { memory } = input
             const refs = await modelMemoryIds(updates, presetId, [input.memoryId])
@@ -98,7 +98,8 @@ export const createUpdateMemoryTool = (
     })
 
 export const createMergeMemoriesTool = (
-    merges: LivingMemoryMergeProvider & MemoryIdSource
+    merges: LivingMemoryMergeProvider & MemoryIdSource,
+    resolveRoute?: ToolRouteResolver
 ): ToolDefinition<{ sourceMemoryIds: string[]; memory: ExtractedMemoryItem }> =>
     defineTool({
         name: memoryMergeTool.name,
@@ -106,7 +107,7 @@ export const createMergeMemoriesTool = (
         args: memoryMergeTool.schema,
         traits: { effect: 'write' },
         async run(input: { sourceMemoryIds: string[]; memory: ExtractedMemoryItem }, call: ToolCallContext) {
-            const presetId = toolPresetId(call)
+            const presetId = toolPresetId(call, resolveRoute)
 
             const refs = await modelMemoryIds(merges, presetId, input.sourceMemoryIds)
             const sourceMemoryIds = input.sourceMemoryIds.map(id => refs.resolve(id))
@@ -123,7 +124,8 @@ export const createMergeMemoriesTool = (
     })
 
 export const createSplitMemoryTool = (
-    splits: LivingMemorySplitProvider & MemoryIdSource
+    splits: LivingMemorySplitProvider & MemoryIdSource,
+    resolveRoute?: ToolRouteResolver
 ): ToolDefinition<{ sourceMemoryId: string; memories: ExtractedMemoryItem[] }> =>
     defineTool({
         name: memorySplitTool.name,
@@ -131,7 +133,7 @@ export const createSplitMemoryTool = (
         args: memorySplitTool.schema,
         traits: { effect: 'write' },
         async run(input: { sourceMemoryId: string; memories: ExtractedMemoryItem[] }, call: ToolCallContext) {
-            const presetId = toolPresetId(call)
+            const presetId = toolPresetId(call, resolveRoute)
             const refs = await modelMemoryIds(splits, presetId, [input.sourceMemoryId])
             const sourceId = refs.resolve(input.sourceMemoryId)
             const speakers = await splits.listPresetSpeakers(presetId)
@@ -147,7 +149,8 @@ export const createSplitMemoryTool = (
     })
 
 export const createDeleteMemoryTool = (
-    archives: LivingMemoryArchiveProvider & MemoryIdSource
+    archives: LivingMemoryArchiveProvider & MemoryIdSource,
+    resolveRoute?: ToolRouteResolver
 ): ToolDefinition<{ memoryId: string }> =>
     defineTool({
         name: memoryDeleteTool.name,
@@ -155,7 +158,7 @@ export const createDeleteMemoryTool = (
         args: memoryDeleteTool.schema,
         traits: { effect: 'write' },
         async run(input: { memoryId: string }, call: ToolCallContext) {
-            const presetId = toolPresetId(call)
+            const presetId = toolPresetId(call, resolveRoute)
 
             const refs = await modelMemoryIds(archives, presetId, [input.memoryId])
             const memoryId = refs.resolve(input.memoryId)
@@ -167,7 +170,8 @@ export const createDeleteMemoryTool = (
     })
 
 export const createGetMessagesTool = (
-    sources: LivingMemorySourceProvider & MemoryIdSource
+    sources: LivingMemorySourceProvider & MemoryIdSource,
+    resolveRoute?: ToolRouteResolver
 ): ToolDefinition<{ memoryId: string }> =>
     defineTool({
         name: memoryGetMessagesTool.name,
@@ -175,7 +179,7 @@ export const createGetMessagesTool = (
         args: memoryGetMessagesTool.schema,
         traits: { effect: 'read' },
         async run(input: { memoryId: string }, call: ToolCallContext) {
-            const presetId = toolPresetId(call)
+            const presetId = toolPresetId(call, resolveRoute)
 
             const refs = await modelMemoryIds(sources, presetId, [input.memoryId])
             const memory = await sources.getMemorySourceMessages(presetId, refs.resolve(input.memoryId))

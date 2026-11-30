@@ -18,8 +18,8 @@ export class LivingMemorySnapshotRepository implements SnapshotRepository {
     async getLatestSnapshotByScope(
         scope: SnapshotScope
     ) {
-        const sorted = await this.loadSortedSnapshotsByScope(scope)
-        return sorted[0]
+        const [latest] = await this.byScope(scope).limit(1).execute()
+        return latest
     }
 
     async listSnapshotsByPreset(
@@ -43,7 +43,7 @@ export class LivingMemorySnapshotRepository implements SnapshotRepository {
         items: AgenticMemorySnapshotItem[]
     ) {
         const createdAt = new Date()
-        const sorted = await this.loadSortedSnapshotsByScope(scope)
+        const sorted = await this.byScope(scope).execute(['id'])
         const latest = sorted[0]
 
         if (latest != null) {
@@ -81,20 +81,11 @@ export class LivingMemorySnapshotRepository implements SnapshotRepository {
         await this.database.create('living_memory_snapshot', snapshot)
     }
 
-    private async loadSortedSnapshotsByScope(
-        scope: SnapshotScope
-    ): Promise<MemorySnapshotRecord[]> {
-        const snapshots = await this.database.get(
-            'living_memory_snapshot',
-            {
-                presetId: scope.presetId,
-                conversationId: scope.conversationId ?? { $exists: false }
-            }
-        )
-
-        return snapshots.sort(
-            (left, right) => +right.createdAt - +left.createdAt
-        )
+    private byScope(scope: SnapshotScope) {
+        return this.database.select('living_memory_snapshot', {
+            presetId: scope.presetId,
+            conversationId: scope.conversationId ?? { $exists: false }
+        }).orderBy('createdAt', 'desc').orderBy('id', 'asc')
     }
 
     async deleteSnapshot(

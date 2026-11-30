@@ -90,8 +90,8 @@ export interface MemoryHybridSearchHit {
 
 export interface MemoryHybridSearchInput {
     presetId: string
-    conversationId?: string
-    excludedMemoryIds?: string[]
+    conversationId?: string | undefined
+    excludedMemoryIds?: string[] | undefined
     searchTexts: string[]
     memoryTypes: MemoryEntryType[] | null
     memoryStatus: MemorySearchStatus

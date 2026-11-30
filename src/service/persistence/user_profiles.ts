@@ -1,6 +1,8 @@
+import { reconcilePresetSpeaker } from './speaker_reconciliation.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type {
+    MemorySpeaker,
     PresetSpeakerInput,
     PresetSpeakerRecord,
     UserProfileInput,
@@ -91,17 +93,12 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
         })
     }
 
-    /**
-     * 铸键不变量的基座：为缺失的键补注册行，缺失才写，不触碰既有行的标签
-     * 与身份字段（标签更新归 reconcile）。行不带身份字段，画像候选过滤
-     * 天然排除；该用户下次直接对话时 reconcile 按 stableId 命中同一行，
-     * 覆盖升级为完整身份。
-     */
+    /** 有平台身份的发言人更新名册；只有键和昵称时补齐缺行。 */
     async registerMissingPresetSpeakers(
         presetId: string,
-        speakers: Array<{ speakerKey: string; speakerLabel: string }>
+        speakers: MemorySpeaker[]
     ) {
-        const candidates = new Map<string, string>()
+        const candidates = new Map<string, MemorySpeaker>()
         for (const speaker of speakers) {
             const speakerKey = speaker.speakerKey.trim()
             const speakerLabel = speaker.speakerLabel.trim()
@@ -111,7 +108,7 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
                 speakerLabel.length > 0 &&
                 !candidates.has(speakerKey)
             ) {
-                candidates.set(speakerKey, speakerLabel)
+                candidates.set(speakerKey, { ...speaker, speakerKey, speakerLabel })
             }
         }
         if (candidates.size === 0) {
@@ -126,10 +123,19 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
                     speakerKey: { $in: [...candidates.keys()] }
                 }
             )
-            const existingKeys = new Set(existing.map((row) => row.speakerKey))
+            const byKey = new Map(existing.map(row => [row.speakerKey, row]))
+            for (const speaker of candidates.values()) {
+                const { speakerId, platform } = speaker
+                if (!speakerId || !platform) continue
+                const row = byKey.get(speaker.speakerKey)
+                if (row?.speakerId !== speakerId || row.platform !== platform || row.speakerLabel !== speaker.speakerLabel ||
+                    speaker.speakerAliases?.some(alias => !row.speakerAliases?.includes(alias))) {
+                    await reconcilePresetSpeaker(database, { ...speaker, presetId, speakerId, platform })
+                }
+            }
             const missing = [...candidates]
-                .filter(([speakerKey]) => !existingKeys.has(speakerKey))
-                .map(([speakerKey, speakerLabel]) => ({
+                .filter(([key, speaker]) => !byKey.has(key) && !(speaker.speakerId && speaker.platform))
+                .map(([speakerKey, { speakerLabel }]) => ({
                     id: createPresetSpeakerId(presetId, speakerKey),
                     presetId,
                     speakerKey,
@@ -165,7 +171,7 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
         presetId: string,
         speakerKeys: string[]
     ): Promise<UserProfileRecord[]> {
-        const keys = [...new Set(speakerKeys)].filter((key) => key.length > 0)
+        const keys = [...new Set(speakerKeys.map(key => key.trim()).filter(Boolean))]
         if (keys.length === 0) {
             return []
         }
@@ -180,11 +186,15 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
             }
         )
 
-        // 同一 speakerKey 可能残留重复行，规范行的口径必须与
-        // replaceUserProfile 的写入目标一致，否则读到的画像不是最后写入的那行。
-        return profiles
-            .map(normalizeUserProfileRecord)
-            .sort(compareProfilesByCanonicalOrder)
+        const bySpeaker = new Map<string, UserProfileRecord>()
+        for (const row of profiles) {
+            const profile = normalizeUserProfileRecord(row)
+            const current = bySpeaker.get(profile.speakerKey)
+            if (!current || compareProfilesByCanonicalOrder(profile, current) < 0) {
+                bySpeaker.set(profile.speakerKey, profile)
+            }
+        }
+        return keys.flatMap(key => bySpeaker.get(key) ?? [])
     }
 
     async replaceUserProfile(presetId: string, profile: UserProfileInput) {

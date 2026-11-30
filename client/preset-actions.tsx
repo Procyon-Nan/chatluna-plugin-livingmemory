@@ -1,3 +1,4 @@
+import { isPresetExportEnvelope } from '../src/contracts/memory.ts'
 import * as React from 'react'
 import {
     Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -5,25 +6,12 @@ import {
 } from '@chatluna/ui-kit'
 import { apiErrorMessage, callAction, toast, useTranslate } from '@chatluna/ui-client/client'
 
-type MemoryExportFile = {
-    version: number
-    sourcePresetId: string
-    entries: unknown[]
-    userProfiles: unknown[]
-    presetSpeakers: unknown[]
-}
-
-function parseExportFile(text: string): MemoryExportFile | undefined {
-    let data
+function parseExportFile(text: string) {
     try {
-        data = JSON.parse(text)
+        const data: unknown = JSON.parse(text)
+        if (isPresetExportEnvelope(data)) return data
     } catch {
         return
-    }
-    if (data && [1, 2, 3, 4, 5, 6].includes(data.version) &&
-        typeof data.sourcePresetId === 'string' && data.sourcePresetId.trim() &&
-        Array.isArray(data.entries) && Array.isArray(data.userProfiles) && Array.isArray(data.presetSpeakers)) {
-        return data
     }
 }
 
@@ -41,7 +29,7 @@ export function PresetActions({ presetId, onClear }: { presetId: string | undefi
     const t = useTranslate('livingmemory')
     const input = React.useRef<HTMLInputElement>(null)
     const [busy, setBusy] = React.useState(false)
-    const [pending, setPending] = React.useState<{ data: MemoryExportFile; target: string }>()
+    const [pending, setPending] = React.useState<{ data: NonNullable<ReturnType<typeof parseExportFile>>; target: string }>()
 
     async function exportFile() {
         if (!presetId) return

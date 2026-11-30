@@ -31,21 +31,21 @@ export const createSearchMemoryTool = (
         args: memorySearchTool.schema,
         traits: { effect: 'read' },
         async run(input: SearchArgs, call: ToolCallContext) {
-            const { agent, isolated, routeId } = toolContext(call, resolveRoute)
+            const { agent, isolated, routeId, presetId: activePreset } = toolContext(call, resolveRoute)
             let presetId: string
             let conversationId: string | undefined
             if (isCustomConversation(agent?.options.conversationKey) && !routeId) {
                 throw new Error('自定义会话缺少本次消息的来源路由。')
             }
             if (isolated) {
-                const resolution = resolveToolMemoryScope(agent, routeId)
+                const resolution = resolveToolMemoryScope(agent, activePreset, routeId)
                 if (resolution.ok === false) {
                     throw new Error(describeLivingMemoryToolScopeFailure(resolution.reason))
                 }
                 presetId = resolution.scope.presetId
                 conversationId = resolution.scope.conversationId
             } else {
-                const presetIdResolution = resolveToolMemoryPresetId(agent)
+                const presetIdResolution = resolveToolMemoryPresetId(activePreset)
                 if (presetIdResolution.ok === false) {
                     throw new Error(describeLivingMemoryToolScopeFailure(presetIdResolution.reason))
                 }

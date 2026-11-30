@@ -20,7 +20,7 @@ yarn build
 
 必需服务：
 
-`chatluna`、`schemas`、`routing`、`model`、`database`、`ai`、`tools`、`presets`、`chat_observer`、`agents`、`chat`、`conversations`
+`chatluna`、`routing`、`model`、`database`、`ai`、`tools`、`presets`、`chat_observer`、`agents`、`chat`、`conversations`
 
 命令需要 `koishi`，管理页需要 `chatluna_webui` 和 `permissions`，每日维护需要 `timer`。
 
@@ -40,8 +40,8 @@ yarn build
 | 记忆快照的使用范围 | `snapshotScope` | `conversation` | 每一个会话拥有独立记忆快照（`conversation`）或所有会话共享一个记忆快照（`preset`）。开启「会话记忆隔离」时使用独立快照。 |
 | 记忆快照的最大行数 | `snapshotMaxLines` | `10` | 可设为 5—50 行。 |
 | 会话记忆隔离 | `enableConversationIsolation` | `false` | 召回和检索工具只查当前会话的记忆和全局记忆。 |
-| 向 bot 注入记忆快照 | `enableSnapshotInjection` | `true` | 在对话中提供已召回的记忆。 |
-| 向 bot 注入用户画像 | `enableUserProfileInjection` | `false` | 在对话中提供最近聊天里发言人的已有画像。 |
+| 向 bot 注入记忆快照 | `enableSnapshotInjection` | `true` | 每次模型请求读取当前范围内最新保存的快照，包括工具返回后和重试时。 |
+| 向 bot 注入用户画像 | `enableUserProfileInjection` | `false` | 唤醒时，根据「用于召回记忆的聊天消息数」选取近期发言人。唤醒后，其他人的消息进入本轮时再加入名单。每次模型请求读取名单中每人最新的画像。 |
 
 ## 插件配置
 

@@ -1,12 +1,17 @@
 import type { Context } from 'cordis'
-import type { AgentOptions } from '@chatluna/agent'
+import type { Agent, AgentOptions } from '@chatluna/agent'
 import { Schema, type InferOutput } from '@chatluna/schema'
 import { routeIdOf } from '@chatluna/satori'
-import { assignDefined } from '@chatluna/utils/object'
 import type {} from '@chatluna/routing'
 import type {} from '@chatluna/chat'
 import type {} from '@chatluna/chat-observer'
-import type {} from '@chatluna/ui-schema-registry'
+
+/** 托管会话可以在运行中清除预设。引擎返回空值时，该会话没有有效预设。 */
+export function activePresetOf(ctx: Context, agent: Agent, headPresetId?: string) {
+    const active = ctx.get('engines')?.presetOf(agent)
+    if (agent.options.engine !== undefined) return active
+    return active ?? agent.options.presetId ?? headPresetId
+}
 
 export const ROUTE_SCHEMA = Schema.object({
     extractionWindowMessages: Schema.natural().max(360).default(60).label('从聊天中提取记忆的间隔')
@@ -28,7 +33,7 @@ export const ROUTE_SCHEMA = Schema.object({
         .description('记忆召回与记忆检索工具只检索来源于当前会话的记忆和全局记忆。'),
     enableSnapshotInjection: Schema.boolean().default(true).label('向 bot 注入记忆快照'),
     enableUserProfileInjection: Schema.boolean().default(false).label('向 bot 注入用户画像')
-})
+}).label('LivingMemory')
 
 export type RouteSettings = InferOutput<typeof ROUTE_SCHEMA>
 
@@ -39,16 +44,10 @@ declare module '@chatluna/routing' {
 }
 
 export function registerRouteSettings(ctx: Context) {
-    return ctx.schemas.section({
-        surface: 'routing',
-        key: 'livingmemory',
-        id: 'livingmemory',
-        title: 'LivingMemory',
-        order: 31,
-        tab: 'rules.capabilities',
+    return ctx.routing.define('livingmemory', {
         schema: ROUTE_SCHEMA,
         applies: 'live',
-        plugin: 'chatluna-plugin-livingmemory'
+        ui: { tab: 'rules.capabilities', order: 31 }
     })
 }
 
@@ -88,11 +87,11 @@ export function routeSettings(
     ctx: Context, key?: string, location?: AgentOptions['location'], routeId?: string, noticeSessionId?: string
 ): RouteSettings {
     const address = routingAddress(ctx, key, location, routeId ?? location?.route, noticeSessionId)
-    const { platform = '', selfId = '', isDirect, guildId, channelId, userId } = address
-    const input = assignDefined({ platform, selfId, isDirect: isDirect ?? false }, {
-        guildId, channelId, userId: isDirect ? userId : undefined, routeId: address.routeId
-    })
-    const settings = ctx.routing.resolve(input).get('livingmemory')
+    const { platform, selfId, isDirect, guildId, channelId, userId } = address
+    const settings = ctx.routing.get({
+        platform, selfId, isDirect, guild: guildId, channel: channelId,
+        user: isDirect ? userId : undefined, route: address.routeId
+    }, 'livingmemory')
     if (isDirect !== false && settings.extractionIncludeOverheard) return { ...settings, extractionIncludeOverheard: false }
     return settings
 }

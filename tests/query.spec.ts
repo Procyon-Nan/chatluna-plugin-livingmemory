@@ -4,7 +4,8 @@ import type {
     MemoryEntryStatus,
     MemoryEntryType
 } from '../src/contracts/memory.ts'
-import { filterMemorySelection, filterMemoryList } from '../src/query.ts'
+import { withLivingMemoryRepository } from './persistence-test-utils.ts'
+import type { MemoryListQuery } from '../src/contracts/rpc.ts'
 
 const createMemory = (
     index: number,
@@ -30,14 +31,23 @@ const createMemory = (
     }
 }
 
-it('returns complete memory facets independently from pagination limits', () => {
+const queryDatabase = (items: MemoryEntryRecord[], query: MemoryListQuery) =>
+    withLivingMemoryRepository(async (ctx, repository) => {
+        await ctx.database.upsert('living_memory_entry', items)
+        return {
+            list: await repository.entries.listMemoryPage(query),
+            selected: await repository.entries.listMemorySelection(query)
+        }
+    })
+
+it('returns complete memory facets independently from pagination limits', async () => {
     const items = Array.from({ length: 150 }, (_, index) => {
         const status = index < 90 ? 'active' : 'archived'
         const type = index % 3 === 0 ? 'fact' : 'preference'
         return createMemory(index, type, status)
     })
 
-    const result = filterMemoryList(items, {
+    const { list: result } = await queryDatabase(items, {
         presetId: 'preset-1',
         page: 1,
         pageSize: 100000
@@ -58,14 +68,14 @@ it('returns complete memory facets independently from pagination limits', () => 
     assert.equal(result.facets.types.all.preference, 100)
 })
 
-it('keeps facets preset-wide while filtering the returned memory page', () => {
+it('keeps facets preset-wide while filtering the returned memory page', async () => {
     const items = [
         createMemory(1, 'fact', 'active'),
         createMemory(2, 'plan', 'active'),
         createMemory(3, 'fact', 'archived')
     ]
 
-    const result = filterMemoryList(items, {
+    const { list: result } = await queryDatabase(items, {
         presetId: 'preset-1',
         type: 'fact',
         status: 'active',
@@ -87,7 +97,7 @@ it('keeps facets preset-wide while filtering the returned memory page', () => {
     assert.equal(result.facets.types.archived.fact, 1)
 })
 
-it('returns ids of all memories matching type and status filters', () => {
+it('returns ids of all memories matching type and status filters', async () => {
     const items = [
         createMemory(1, 'fact', 'active'),
         createMemory(2, 'plan', 'active'),
@@ -95,27 +105,27 @@ it('returns ids of all memories matching type and status filters', () => {
         createMemory(4, 'fact', 'active')
     ]
 
-    const selection = filterMemorySelection(items, {
+    const { selected: selection } = await queryDatabase(items, {
         presetId: 'preset-1',
         type: 'fact',
         status: 'active'
     })
 
-    assert.deepEqual(selection, [{ id: 'memory-1', status: 'active' }, { id: 'memory-4', status: 'active' }])
+    assert.deepEqual(selection.toSorted((a, b) => a.id.localeCompare(b.id)), [{ id: 'memory-1', status: 'active' }, { id: 'memory-4', status: 'active' }])
 })
 
-it('matches keyword against content and keywords in id filtering', () => {
+it('matches keyword against content and keywords in id filtering', async () => {
     const items = [
         createMemory(1, 'fact', 'active'),
         createMemory(2, 'plan', 'active'),
         createMemory(3, 'fact', 'active')
     ]
 
-    const byContent = filterMemorySelection(items, {
+    const { selected: byContent } = await queryDatabase(items, {
         presetId: 'preset-1',
         keyword: 'content-2'
     })
-    const byKeyword = filterMemorySelection(items, {
+    const { selected: byKeyword } = await queryDatabase(items, {
         presetId: 'preset-1',
         keyword: 'KEYWORD-3'
     })
@@ -124,7 +134,7 @@ it('matches keyword against content and keywords in id filtering', () => {
     assert.deepEqual(byKeyword, [{ id: 'memory-3', status: 'active' }])
 })
 
-it('selects the same memories as the filtered list', () => {
+it('selects the same memories as the filtered list', async () => {
     const items = Array.from({ length: 30 }, (_, index) => {
         const status = index < 20 ? 'active' : 'archived'
         const type = index % 2 === 0 ? 'fact' : 'plan'
@@ -136,15 +146,23 @@ it('selects the same memories as the filtered list', () => {
         keyword: 'content-1'
     }
 
-    const listed = filterMemoryList(items, {
+    const { list: listed, selected } = await queryDatabase(items, {
         ...filter,
         page: 1,
         pageSize: 100
     })
-    const selected = filterMemorySelection(items, filter)
 
     assert.deepEqual(
         new Map(selected.map(item => [item.id, item.status])),
         new Map(listed.items.map(item => [item.id, item.status]))
     )
+})
+
+it('paginates and selects archived entries by their stored speaker keys', async () => {
+    const rows = [createMemory(1, 'fact', 'archived'), createMemory(2, 'fact', 'active'), createMemory(3, 'plan', 'archived')]
+    for (const row of rows) row.speakerKeys = ['a']
+    const { list, selected } = await queryDatabase(rows, { presetId: 'preset-1', speakerKey: 'a', status: 'archived', pageSize: 1, page: 2 })
+    assert.equal(list.total, 2)
+    assert.deepEqual(list.items.map(row => row.id), ['memory-1'])
+    assert.deepEqual(selected.map(row => row.id), ['memory-3', 'memory-1'])
 })

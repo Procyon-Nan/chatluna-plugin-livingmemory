@@ -56,6 +56,7 @@ export interface PresetSpeakerIdentity {
     speakerKey: string
     speakerLabel: string
     speakerId: string
+    speakerAliases?: string[]
     platform: string
 }
 
@@ -115,6 +116,7 @@ export const reconcilePresetSpeaker = async (
             ...speaker.speakerAliases,
             speaker.speakerLabel
         ]),
+        ...(identity.speakerAliases ?? []),
         identity.speakerLabel
     ])
     const candidateKeys = new Set([

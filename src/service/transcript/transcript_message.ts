@@ -3,7 +3,7 @@ import { toNonEmptyString } from '../shared/utils.ts'
 
 export interface LivingMemoryTranscriptInput {
     role: LivingMemoryTranscriptMessage['role']
-    speakerKey?: string
+    speakerKey?: string | undefined
     speakerLabel: string
     content: string | string[]
     createdAt: unknown

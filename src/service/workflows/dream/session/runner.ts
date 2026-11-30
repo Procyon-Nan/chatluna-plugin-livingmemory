@@ -41,10 +41,10 @@ interface DreamSessionRunInput {
     tools: readonly LivingMemoryLoopTool[]
     logger: LivingMemoryLogger
     signal?: AbortSignal
-    loadBatch?: (batch: DreamBatch) => Promise<
+    loadBatch?: ((batch: DreamBatch) => Promise<
         | { entries: DreamBatch['entries']; speakers: PresetSpeakerRecord[] }
         | undefined
-    >
+    >) | undefined
 }
 
 /**

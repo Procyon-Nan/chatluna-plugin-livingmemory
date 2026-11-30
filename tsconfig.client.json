@@ -5,7 +5,6 @@
         "noEmit": true,
         "emitDeclarationOnly": false,
         "noUncheckedIndexedAccess": true,
-        "exactOptionalPropertyTypes": true,
         "types": ["vite/client", "@cordisjs/unyaml/types"]
     },
     "include": ["client", "src/contracts"]

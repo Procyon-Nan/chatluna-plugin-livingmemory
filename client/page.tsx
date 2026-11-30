@@ -1,6 +1,6 @@
 import * as React from 'react'
-import type {} from '@chatluna/adapter-webui'
-import { findDirectoryEntity } from '@chatluna/adapter-webui/client/entity-directory'
+import type {} from '@chatluna/platform-ui'
+import { findDirectoryEntity } from '@chatluna/platform-ui/client/entity-directory'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import {
     Alert,

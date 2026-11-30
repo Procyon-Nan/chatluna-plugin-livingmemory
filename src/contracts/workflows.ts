@@ -14,6 +14,7 @@ import type {
     MemorySnapshotRecord,
     SnapshotScope,
     MemorySourceMessage,
+    MemorySpeaker,
     PresetSpeakerInput,
     PresetSpeakerRecord,
     UserProfileInput,
@@ -25,7 +26,7 @@ export interface DreamTriggerResult {
     success: true
     started: boolean
     reason?: 'preset-locked' | 'insufficient-memories'
-    runningJobId?: string
+    runningJobId?: string | undefined
 }
 
 export const dreamEntryFields = [
@@ -80,10 +81,7 @@ export interface AttributedMemoryItem extends Omit<
 export interface ExtractionPayload {
     input: string
     sourceOriginMessages: MemorySourceMessage[]
-    speakers: Array<{
-        speakerLabel: string
-        speakerKey: string
-    }>
+    speakers: MemorySpeaker[]
 }
 
 /** 配置里可选的记忆工具名；与服务端注册的工具定义同名。 */
@@ -251,6 +249,7 @@ export interface UserProfileRepository {
     listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]>
     upsertPresetSpeaker(input: PresetSpeakerInput): Promise<void>
     listUserProfilesByPreset(presetId: string): Promise<UserProfileRecord[]>
+    /** 按请求的发言人顺序返回画像，每人只取与写入目标一致的规范行。 */
     listUserProfilesBySpeakerKeys(
         presetId: string,
         speakerKeys: string[]

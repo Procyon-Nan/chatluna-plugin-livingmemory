@@ -429,3 +429,19 @@ it('rolls back all batches when a later import batch fails', async () => {
         )
     })
 })
+
+it('rolls back an import whose entry or profile ID belongs to another preset', async () => {
+    await withLivingMemoryRepository(async (_ctx, repository) => {
+        const source = 'A', target = 'B'
+        await repository.createMemory({ presetId: source, conversationId: '' }, { type: 'fact', content: 'original' })
+        await repository.replaceUserProfile(source, { speakerKey: 'alice', speakerLabel: 'Alice', content: 'profile', sourceMemoryIds: [] })
+        const original = await repository.exportPresetData(source)
+        const file = { ...original, sourcePresetId: target }
+        await assert.rejects(repository.importPresetData(target, file), /ID 已属于其他预设/)
+        file.entries[0]!.id = 'new-entry'
+        await assert.rejects(repository.importPresetData(target, file), /ID 已属于其他预设/)
+        assert.deepEqual(await repository.listEntriesByPreset(target), [])
+        assert.equal((await repository.listEntriesByPreset(source)).length, 1)
+        assert.equal((await repository.listUserProfilesByPreset(source)).length, 1)
+    })
+})

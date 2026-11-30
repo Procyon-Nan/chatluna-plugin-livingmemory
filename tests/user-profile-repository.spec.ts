@@ -2,6 +2,22 @@ import assert from 'node:assert/strict'
 import { createSpeakerKey } from '../src/service/memory/speaker_identity.ts'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 
+it('reads one profile per speaker in request order and writes back to the same row', async () => {
+    await withLivingMemoryRepository(async (ctx, repository) => {
+        for (const [id, speakerKey, day] of [['z', 'alice', 1], ['a', 'alice', 1], ['later', 'alice', 2], ['b', 'bob', 1]] as const) {
+            const date = new Date(2026, 10, day)
+            await ctx.database.create('living_memory_user_profile', {
+                id, presetId: 'p', speakerKey, speakerLabel: speakerKey, content: id,
+                sourceMemoryIds: [], createdAt: date, updatedAt: date
+            })
+        }
+        const read = () => repository.listUserProfilesBySpeakerKeys('p', ['bob', 'missing', 'alice', 'bob'])
+        assert.deepEqual((await read()).map(profile => profile.id), ['b', 'a'])
+        await repository.replaceUserProfile('p', { speakerKey: 'alice', speakerLabel: 'Alice', content: '新版', sourceMemoryIds: [] })
+        assert.deepEqual((await read()).map(profile => [profile.id, profile.content]), [['b', 'b'], ['a', '新版']])
+    })
+})
+
 it('reconciles nickname-based profiles into one stable user identity', async () => {
     await withLivingMemoryRepository(async (ctx, repository) => {
         for (const speakerLabel of ['旧昵称', '新昵称']) {
@@ -174,5 +190,16 @@ it('registers only missing preset speakers without touching existing rows', asyn
             (await repository.listPresetSpeakers('preset-1')).length,
             3
         )
+    })
+})
+
+it('records platform identities from extraction and preserves earlier nicknames on rename', async () => {
+    await withLivingMemoryRepository(async (_ctx, repository) => {
+        const identity = { platform: 'onebot', speakerId: '42', speakerKey: createSpeakerKey('onebot', '42') }
+        await repository.registerMissingPresetSpeakers('p', [{ speakerKey: identity.speakerKey, speakerLabel: '原昵称' }])
+        await repository.registerMissingPresetSpeakers('p', [{ ...identity, speakerLabel: '小林', speakerAliases: ['曾用名'] }])
+        const [speaker] = await repository.listPresetSpeakers('p')
+        assert.partialDeepStrictEqual(speaker, { ...identity, speakerLabel: '小林' })
+        assert.deepEqual(new Set(speaker.speakerAliases), new Set(['原昵称', '曾用名', '小林']))
     })
 })

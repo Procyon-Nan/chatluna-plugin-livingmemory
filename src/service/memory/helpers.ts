@@ -5,7 +5,7 @@ import type { MemoryScope, SnapshotScope } from '../../contracts/memory.ts'
 import type { ChatHistoryEntry } from '../chat_history.ts'
 
 export interface QueueExtractionOptions {
-    routeId?: string
+    routeId?: string | undefined
     windowMessages: number
     enableAutoDream: boolean
     includeOverheard: boolean

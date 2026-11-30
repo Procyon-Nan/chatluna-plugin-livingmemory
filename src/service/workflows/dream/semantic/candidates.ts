@@ -25,7 +25,7 @@ export const collectDreamCandidates = async ({
     entries: DreamMemoryEntryRecord[]
     matrix: DreamVectorMatrix
     initial: DreamPlanLabels
-    signal?: AbortSignal
+    signal?: AbortSignal | undefined
 }) => {
     const startedAt = performance.now()
     const { entryCount, dimension } = matrix

@@ -19,7 +19,6 @@ export const name = 'livingmemory'
  */
 export const inject = [
     'chatluna',
-    'schemas',
     'routing',
     'database',
     'model',
