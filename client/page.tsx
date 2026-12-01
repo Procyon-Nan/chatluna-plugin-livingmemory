@@ -21,7 +21,6 @@ import {
     FieldLabel,
     FilterChips,
     Input,
-    PageHeader,
     Pagination,
     PaginationContent,
     PaginationItem,
@@ -35,6 +34,7 @@ import {
     SelectTrigger,
     SelectValue,
     SlidingHighlight,
+    stickyPageHeaderClass,
     Tabs,
     TabsContent,
     TabsList,
@@ -148,8 +148,9 @@ export function LivingMemoryPage() {
     return (
         <Tabs value={tab} onValueChange={value => setTab(value as Tab)}
             className="livingmemory-page h-full min-w-0 gap-5 p-(--page-gutter)">
-            <PageHeader title="LivingMemory">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+            <header className={stickyPageHeaderClass}>
+                <h1 className="flex min-h-(--control-height) items-center text-xl font-semibold">LivingMemory</h1>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                     <div className="flex min-w-0 flex-[1_1_16rem] overflow-x-auto">
                         <TabsList activateOnFocus aria-label={t('tab.navigation')}>
                             {tabs.map(key => <TabsTrigger key={key} value={key}>{t(`tab.${key}`)}</TabsTrigger>)}
@@ -157,7 +158,7 @@ export function LivingMemoryPage() {
                     </div>
                     {headerActions()}
                 </div>
-            </PageHeader>
+            </header>
             {creating && (
                 <MemoryEntryEditor presetId={active ?? ''} presets={presets}
                     onClose={() => setCreating(false)}
