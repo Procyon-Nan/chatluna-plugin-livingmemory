@@ -11,9 +11,6 @@ import {
     Badge,
     Button,
     Checkbox,
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
     Dialog,
     DialogContent,
     DialogDescription,
@@ -662,11 +659,19 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                                     </Button>
                                 </div>
                             </header>
-                            <section className="livingmemory-profile-group livingmemory-profile-reading">
+                            <section className="livingmemory-profile-group">
                                 <h2 className="mb-3 text-sm font-semibold text-muted-foreground">{t('tab.profiles')}</h2>
                                 <p className="whitespace-pre-wrap text-base leading-8 [overflow-wrap:anywhere]">{profile.content}</p>
                             </section>
-                            <ProfileMemories presetId={presetId} profile={profile} />
+                            <section className="livingmemory-profile-group">
+                                <h2 className="mb-3 flex items-center justify-between gap-3 text-sm font-semibold text-muted-foreground">
+                                    {t('profiles.linkedMemories')}
+                                    <span className="font-normal tabular-nums">{profile.sourceMemoryCount}</span>
+                                </h2>
+                                {profile.sourceMemoryCount > 0
+                                    ? <ProfileMemoryList presetId={presetId} profileId={profile.id} count={profile.sourceMemoryCount} />
+                                    : <p className="text-sm text-muted-foreground">{t('profiles.noMemories')}</p>}
+                            </section>
                         </article>
                     )}
                 </div>
@@ -676,35 +681,14 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
     )
 }
 
-function ProfileMemories({ presetId, profile }: { presetId: string; profile: LivingMemoryProfileView }) {
-    const t = useT()
-    const count = profile.sourceMemoryCount
-    if (!count) return <p className="livingmemory-profile-group px-5 py-4 text-sm text-muted-foreground">{t('profiles.noMemories')}</p>
-    return (
-        <Collapsible className="livingmemory-profile-group">
-            <CollapsibleTrigger className="livingmemory-profile-trigger flex w-full items-center gap-3 text-left text-sm font-semibold hover:bg-muted/50 focus-visible:-outline-offset-2">
-                <svg aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-                    <path d="M3 5.5c3.5-1 6-.7 9 1.2 3-1.9 5.5-2.2 9-1.2V19c-3.5-1-6-.7-9 1.2-3-1.9-5.5-2.2-9-1.2zM12 6.7v13.5" />
-                </svg>
-                {t('profiles.linkedMemories')}
-                <span className="ml-auto text-sm font-normal tabular-nums text-muted-foreground">{count}</span>
-                <span aria-hidden="true" className="livingmemory-profile-chevron" />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="livingmemory-profile-sources">
-                <ProfileMemoryList presetId={presetId} profileId={profile.id} count={count} />
-            </CollapsibleContent>
-        </Collapsible>
-    )
-}
-
 function ProfileMemoryList({ presetId, profileId, count }: { presetId: string; profileId: string; count: number }) {
     const t = useT()
     const { data, error } = useLive('livingmemory.profileMemories', { presetId, profileId })
     const names = useSpeakerNames(presetId)
     if (error) return <Alert variant="destructive">{error}</Alert>
-    if (!data) return <Skeleton className="mx-5 mb-4 h-16" />
+    if (!data) return <Skeleton className="h-16" />
     return (
-        <div className="livingmemory-profile-list">
+        <>
             <ol className="divide-y divide-border/50">
                 {data.map((entry, index) => (
                     <li key={entry.id} className="flex gap-4 py-4">
@@ -726,7 +710,7 @@ function ProfileMemoryList({ presetId, profileId, count }: { presetId: string; p
                 ))}
             </ol>
             {count > data.length && <p className="py-3 text-sm text-muted-foreground">{t('profiles.unavailableMemories', { count: count - data.length })}</p>}
-        </div>
+        </>
     )
 }
 
