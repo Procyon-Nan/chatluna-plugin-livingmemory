@@ -1,4 +1,5 @@
-preset.placeholder: 选择预设
+preset.current: 预设：{name}
+preset.none: 无
 nativeMemory.title: 检测到您已同时启动原生 memory 插件
 nativeMemory.description: LivingMemory 和原生 memory 插件在功能上较为相似，建议仅启用其中一个。
 nativeMemory.risk: 否则可能会带来额外的 token 开销或其他未知问题。
@@ -21,7 +22,7 @@ tab.settings: 插件配置
 tab.guide: 插件配置指南
 guide.start: 第一次使用
 guide.intro: 先配置模型、选好要记录的对话，再用一条记忆试试检索。下面也说明了机器人何时提取记忆、何时想起它，以及 Dream 如何整理已有的记忆。
-guide.contents: 本页目录
+common.contents: 本页目录
 guide.models.title: 配置模型
 guide.models.text: 在「插件配置 → 模型配置」选择模型。主模型需要支持工具调用，用于提取和整理记忆、更新人物画像和人设卡。召回模型判断当前聊天是否需要查找记忆。嵌入模型将记忆和查询文本转换为向量，供插件比较语义相似度。重排序模型是可选的：它根据查询与每条候选记忆的相关性，重新排列检索结果。点「保存设置」后，这些选择对当前插件实例的所有预设生效。
 guide.openSettings: 打开插件配置
@@ -49,7 +50,6 @@ guide.dream.manual.title: 手动整理：检查整个预设
 guide.dream.manual.text: 预设里至少有 30 条活跃记忆时，可以在「记忆」页选择该预设，点「运行 Dream」。Dream 会把活跃记忆按内容相关性分组，逐组检查。30 条的门槛只用于手动整理。
 guide.dream.result.title: 查看整理结果
 guide.dream.result.text: 在同一预设的「任务」页查看处理条数、操作统计和失败原因。改动会直接保存到「记忆」页；要查看合并或拆分前的原条目，把状态筛选切到「已归档」。
-settings.scope: 插件设置对所有预设生效。
 settings.save: 保存设置
 settings.discard: 放弃更改
 settings.saved: 设置已保存
@@ -153,7 +153,7 @@ profiles.empty: 还没有为这个预设生成过用户画像
 profiles.directory: 用户目录
 profiles.linkedMemories: 关联记忆
 profiles.search: 搜索昵称或用户 ID
-profiles.clearSearch: 清除搜索
+common.clearSearch: 清除搜索
 profiles.noMatch: 没有找到匹配的用户
 profiles.noMemories: 这份画像没有关联记忆。
 profiles.unavailableMemories: '有 {count} 条关联记忆已无法查看。'

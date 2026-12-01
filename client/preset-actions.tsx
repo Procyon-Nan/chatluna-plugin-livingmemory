@@ -1,5 +1,6 @@
 import { isPresetExportEnvelope } from '../src/contracts/memory.ts'
 import * as React from 'react'
+import { EllipsisIcon } from 'lucide-react'
 import {
     Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
     DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger
@@ -77,8 +78,8 @@ export function PresetActions({ presetId, onClear }: { presetId: string | undefi
     return <>
         <input ref={input} type="file" hidden accept=".json,application/json" onChange={selectFile} />
         <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" />}>
-                {t('preset.actions')} <span aria-hidden="true">▾</span>
+            <DropdownMenuTrigger render={<Button size="icon-sm" variant="outline" aria-label={t('preset.actions')} title={t('preset.actions')} />}>
+                <EllipsisIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
                 <DropdownMenuItem disabled={busy} onClick={() => input.current?.click()}>{t('transfer.import')}</DropdownMenuItem>

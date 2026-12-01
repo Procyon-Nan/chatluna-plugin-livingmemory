@@ -89,6 +89,7 @@
         "@types/react-dom": "^19.2.0",
         "cordis": "^4.0.0-rc.12",
         "koishi": "npm:@koishijs/core@4.18.11",
+        "lucide-react": "^1.66.0",
         "react": "*",
         "react-dom": "*",
         "rolldown": "1.2.16",

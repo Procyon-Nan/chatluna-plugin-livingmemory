@@ -63,3 +63,31 @@ main:has(.livingmemory-page),
         --disclosure-duration: 0s;
     }
 }
+
+.livingmemory-panel:is([hidden], [data-ending-style]) {
+    display: none;
+}
+
+.livingmemory-settings-form [data-schema-group] + [data-schema-group] {
+    margin-top: 2rem;
+    border-top: 1px solid var(--border);
+    padding-top: 1.5rem;
+}
+
+.livingmemory-settings-form [data-schema-group] > h3 {
+    font-size: 1.25rem;
+    line-height: 1.4;
+    letter-spacing: -.02em;
+    scroll-margin-block-start: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .livingmemory-panel:not([hidden]) {
+        animation: livingmemory-panel-enter 160ms ease-out;
+    }
+}
+
+@keyframes livingmemory-panel-enter {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}

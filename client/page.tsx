@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { PlusIcon } from 'lucide-react'
 import type {} from '@chatluna/platform-ui'
 import { findDirectoryEntity } from '@chatluna/platform-ui/client/entity-directory'
 import { skipToken, useQuery } from '@tanstack/react-query'
@@ -21,7 +22,14 @@ import {
     EmptyState,
     Field,
     FieldLabel,
+    FilterChips,
     Input,
+    PageHeader,
+    Pagination,
+    PaginationContent,
+    PaginationItem,
+    PaginationNext,
+    PaginationPrevious,
     SearchBox,
     Skeleton,
     Select,
@@ -30,6 +38,10 @@ import {
     SelectTrigger,
     SelectValue,
     SlidingHighlight,
+    Tabs,
+    TabsContent,
+    TabsList,
+    TabsTrigger,
     Textarea,
     Tooltip,
     TooltipContent,
@@ -78,7 +90,8 @@ const formatTime = (at: number | null | undefined) => {
     return `${calendarDate(date)} ${clockTime(date)}`
 }
 
-type StatusFilter = 'active' | 'archived' | 'all'
+const statuses = ['active', 'archived', 'all'] as const
+type StatusFilter = (typeof statuses)[number]
 const tabs = ['entries', 'profiles', 'personas', 'snapshots', 'jobs', 'search', 'settings', 'guide'] as const
 type Tab = (typeof tabs)[number]
 
@@ -93,69 +106,61 @@ export function LivingMemoryPage() {
     const [creating, setCreating] = React.useState(false)
     const [clearTarget, setClearTarget] = React.useState<string>()
     const [tab, setTab] = React.useState<Tab>('entries')
-    const panel = React.useRef<HTMLDivElement>(null)
-    const previousTab = React.useRef(tab)
-
-    React.useLayoutEffect(() => {
-        if (previousTab.current === tab) return
-        previousTab.current = tab
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-        const animation = panel.current?.animate(
-            [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
-            { duration: 160, easing: 'ease-out' }
-        )
-        return () => animation?.cancel()
-    }, [tab])
+    const [settingsActions, setSettingsActions] = React.useState<HTMLDivElement | null>(null)
 
     const active = selection.presetId ?? presets[0]
+    const createButton = <Button onClick={() => setCreating(true)}><PlusIcon />{t('entries.create')}</Button>
 
     function selectPreset(presetId?: string, status: StatusFilter = 'active') {
         setSelection(previous => ({ presetId, status, revision: previous.revision + 1 }))
     }
 
-    function renderPanel() {
-        if (tab === 'settings') return null
-        if (tab === 'guide') return <GuidePanel onOpenSettings={() => setTab('settings')} />
-        if (active === undefined) return (
-            <div className="flex flex-col items-center gap-3">
-                <EmptyState title={t('empty.noPreset')} />
-                {tab === 'entries' && <Button onClick={() => setCreating(true)}>{t('entries.create')}</Button>}
-            </div>
+    function renderPanel(key: Tab) {
+        if (key === 'settings') return (
+            <React.Activity mode={tab === key ? 'visible' : 'hidden'}>
+                <SettingsPanel actions={settingsActions} />
+            </React.Activity>
         )
-        switch (tab) {
+        if (key === 'guide') return <GuidePanel onOpenSettings={() => setTab('settings')} />
+        if (active === undefined) return <EmptyState title={t('empty.noPreset')} actions={key === 'entries' ? createButton : undefined} />
+        switch (key) {
             case 'entries':
-                return <EntriesPanel key={`${selection.revision}:${active}`} presetId={active} initialStatus={selection.status}
-                    onCreate={() => setCreating(true)} />
+                return <EntriesPanel key={`${selection.revision}:${active}`} presetId={active} initialStatus={selection.status} createButton={createButton} />
             case 'profiles':
                 return <ProfilesPanel key={active} presetId={active} />
             case 'personas':
                 return <PersonaPanel key={active} presetId={active} />
             case 'snapshots':
-                return <SnapshotsPanel presetId={active} />
+                return <SnapshotsPanel key={active} presetId={active} />
             case 'jobs':
                 return <JobsPanel presetId={active} />
             case 'search':
-                return <SearchPanel presetId={active} />
+                return <SearchPanel key={active} presetId={active} />
         }
     }
 
+    function headerActions() {
+        if (tab === 'guide') return undefined
+        if (tab === 'settings') return <div ref={setSettingsActions} className="ml-auto flex gap-2" />
+        return <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+            <PresetPicker presets={presets} value={active} onChange={selectPreset} />
+            <PresetActions presetId={active} onClear={setClearTarget} />
+        </div>
+    }
+
     return (
-        <div className="livingmemory-page flex h-full min-w-0 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
-            <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border pb-2">
-                <nav className="flex max-w-full items-center gap-1 overflow-x-auto" aria-label={t('tab.navigation')}>
-                    {tabs.map(key => (
-                        <button key={key} type="button" aria-current={tab === key ? 'page' : undefined}
-                            className="shrink-0 border-b-2 border-transparent px-2 py-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-ring focus-visible:-outline-offset-2 aria-[current=page]:border-primary aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-                            onClick={() => setTab(key)}>
-                            {t(`tab.${key}`)}
-                        </button>
-                    ))}
-                </nav>
-                {tab !== 'settings' && tab !== 'guide' && <div className="flex flex-wrap items-center gap-2">
-                    <PresetPicker presets={presets} value={active} onChange={selectPreset} />
-                    <PresetActions presetId={active} onClear={setClearTarget} />
-                </div>}
-            </header>
+        <Tabs value={tab} onValueChange={value => setTab(value as Tab)}
+            className="livingmemory-page h-full min-w-0 gap-5 p-(--page-gutter)">
+            <PageHeader title="LivingMemory">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-[1_1_16rem] overflow-x-auto">
+                        <TabsList activateOnFocus aria-label={t('tab.navigation')}>
+                            {tabs.map(key => <TabsTrigger key={key} value={key}>{t(`tab.${key}`)}</TabsTrigger>)}
+                        </TabsList>
+                    </div>
+                    {headerActions()}
+                </div>
+            </PageHeader>
             {creating && (
                 <MemoryEntryEditor presetId={active ?? ''} presets={presets}
                     onClose={() => setCreating(false)}
@@ -176,13 +181,13 @@ export function LivingMemoryPage() {
             )}
             <Warnings warnings={status.data?.warnings ?? []} />
             <NativeMemoryNotice active={status.data?.nativeMemoryActive === true} />
-            <div ref={panel} className="flex min-h-0 min-w-0 flex-1 flex-col">
-                {renderPanel()}
-                <React.Activity mode={tab === 'settings' ? 'visible' : 'hidden'}>
-                    <SettingsPanel />
-                </React.Activity>
-            </div>
-        </div>
+            {tabs.map(key => (
+                <TabsContent key={key} value={key} keepMounted={key === 'settings'}
+                    className="livingmemory-panel flex min-h-0 min-w-0 flex-col overflow-y-auto">
+                    {renderPanel(key)}
+                </TabsContent>
+            ))}
+        </Tabs>
     )
 }
 
@@ -222,10 +227,11 @@ function PresetPicker({
     onChange(presetId: string): void
 }) {
     const t = useT()
+    const label = t('preset.current', { name: value ?? t('preset.none') })
     return (
-        <Select value={value ?? null} onValueChange={(next) => { if (next !== null) onChange(next) }}>
-            <SelectTrigger className="w-40" aria-label={t('field.preset')}>
-                <SelectValue placeholder={t('preset.placeholder')}>{value}</SelectValue>
+        <Select value={value ?? null} disabled={!presets.length} onValueChange={(next) => { if (next !== null) onChange(next) }}>
+            <SelectTrigger size="sm" className="max-w-full" aria-label={label} title={label}>
+                <SelectValue><span className="max-w-64 truncate">{label}</span></SelectValue>
             </SelectTrigger>
             <SelectContent>
                 {presets.map((preset) => (
@@ -245,11 +251,7 @@ function Warnings({
 }) {
     if (warnings.length === 0) return null
     return (
-        <ul className="flex flex-col gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-            {warnings.map((warning) => (
-                <li key={warning.code}>{warning.message}</li>
-            ))}
-        </ul>
+        <Alert><ul>{warnings.map(warning => <li key={warning.code}>{warning.message}</li>)}</ul></Alert>
     )
 }
 
@@ -258,7 +260,7 @@ function useSpeakerNames(presetId: string) {
     return new Map(speakers.data?.map(speaker => [speaker.speakerKey, speaker.speakerLabel]))
 }
 
-function EntriesPanel({ presetId, initialStatus, onCreate }: { presetId: string; initialStatus: StatusFilter; onCreate(): void }) {
+function EntriesPanel({ presetId, initialStatus, createButton }: { presetId: string; initialStatus: StatusFilter; createButton: React.ReactNode }) {
     const t = useT()
     const [status, setStatus] = React.useState<StatusFilter>(initialStatus)
     const [type, setType] = React.useState<string>('all')
@@ -271,27 +273,11 @@ function EntriesPanel({ presetId, initialStatus, onCreate }: { presetId: string;
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
-                <Input
-                    className="h-[30px] w-full sm:w-64"
-                    value={keyword}
-                    placeholder={t('entries.search')}
-                    onChange={(event) => setKeyword(event.target.value)}
-                />
-                <Select
-                    value={status}
-                    onValueChange={(next) => setStatus(next as StatusFilter)}
-                >
-                    <SelectTrigger className="w-28">
-                        <SelectValue>{t(`status.${status}`)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="active">{t('status.active')}</SelectItem>
-                        <SelectItem value="archived">{t('status.archived')}</SelectItem>
-                        <SelectItem value="all">{t('status.all')}</SelectItem>
-                    </SelectContent>
-                </Select>
+                <SearchBox value={keyword} onChange={setKeyword} placeholder={t('entries.search')} clearLabel={t('common.clearSearch')} />
+                <FilterChips<StatusFilter> value={status} onChange={setStatus} label={t('field.status')}
+                    options={statuses.map(value => ({ value, label: t(`status.${value}`) }))} />
                 <Select value={type} onValueChange={(next) => setType(next as string)}>
-                    <SelectTrigger className="w-28">
+                    <SelectTrigger size="sm" className="w-28" aria-label={t('field.type')}>
                         <SelectValue>{t(`type.${type}`)}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -308,7 +294,7 @@ function EntriesPanel({ presetId, initialStatus, onCreate }: { presetId: string;
                         {t('jobs.rebuildIndex')}
                     </Button>
                     <RunDreamButton presetId={presetId} />
-                    <Button onClick={onCreate}>{t('entries.create')}</Button>
+                    {createButton}
                 </div>
             </div>
             <EntriesList key={JSON.stringify(filter)} filter={filter} names={names} />
@@ -630,7 +616,7 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                 <nav aria-label={t('profiles.directory')} className="flex min-h-0 min-w-0 flex-col gap-2 border-b border-border pb-4 @2xl:col-start-2 @2xl:row-start-1 @2xl:border-b-0 @2xl:border-l @2xl:pb-0 @2xl:pl-4">
                     <h2 className="text-sm font-semibold">{t('profiles.directory')}</h2>
                     <SearchBox value={keyword} onChange={value => { setKeyword(value); setPage(1) }}
-                        placeholder={t('profiles.search')} clearLabel={t('profiles.clearSearch')} className="sm:w-full" />
+                        placeholder={t('profiles.search')} clearLabel={t('common.clearSearch')} className="sm:w-full" />
                     <div className="relative isolate max-h-44 overflow-y-auto @2xl:max-h-none">
                         <SlidingHighlight hover="[data-profile-row]" className="rounded-lg bg-sidebar-accent/60 duration-150" />
                         <SlidingHighlight attribute="aria-current" className="rounded-lg bg-sidebar-accent" />
@@ -799,8 +785,6 @@ function SnapshotsPanel({ presetId }: { presetId: string }) {
     })
     const items = snapshots.data?.snapshots ?? []
 
-    React.useEffect(() => setPage(1), [presetId])
-
     if (items.length === 0) return <EmptyState title={t('snapshots.empty')} />
 
     return (
@@ -892,8 +876,10 @@ function SearchPanel({ presetId }: { presetId: string }) {
     const [type, setType] = React.useState<string>('all')
     const [hits, setHits] = React.useState<LivingMemorySearchHitView[]>()
     const [searching, setSearching] = React.useState(false)
+    const canSearch = !searching && text.trim().length > 0
 
     const run = () => {
+        if (!canSearch) return
         setSearching(true)
         const keywords = keyword
             .split(',')
@@ -915,15 +901,8 @@ function SearchPanel({ presetId }: { presetId: string }) {
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
-                <Input
-                    className="w-64"
-                    value={text}
-                    placeholder={t('search.text')}
-                    onChange={(event) => setText(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter') run()
-                    }}
-                />
+                <SearchBox value={text} onChange={setText} placeholder={t('search.text')} clearLabel={t('common.clearSearch')}
+                    onSubmit={run} />
                 <Input
                     className="w-48"
                     value={keyword}
@@ -947,7 +926,7 @@ function SearchPanel({ presetId }: { presetId: string }) {
                     </SelectContent>
                 </Select>
                 <Button
-                    disabled={searching || text.trim().length === 0}
+                    disabled={!canSearch}
                     onClick={run}
                 >
                     {t('search.run')}
@@ -1158,26 +1137,16 @@ function Pager({
     const pages = Math.max(1, Math.ceil(total / pageSize))
     if (pages <= 1) return null
     return (
-        <div className="flex items-center justify-end gap-2 text-sm">
-            <Button
-                size="sm"
-                variant="ghost"
-                disabled={page <= 1}
-                onClick={() => onChange(page - 1)}
-            >
-                {t('common.prev')}
-            </Button>
-            <span className="opacity-70">
-                {page} / {pages}
-            </span>
-            <Button
-                size="sm"
-                variant="ghost"
-                disabled={page >= pages}
-                onClick={() => onChange(page + 1)}
-            >
-                {t('common.next')}
-            </Button>
-        </div>
+        <Pagination>
+            <PaginationContent>
+                <PaginationItem><PaginationPrevious disabled={page <= 1} onClick={() => onChange(page - 1)}>
+                    {t('common.prev')}
+                </PaginationPrevious></PaginationItem>
+                <PaginationItem className="px-1 text-xs tabular-nums text-muted-foreground">{page} / {pages}</PaginationItem>
+                <PaginationItem><PaginationNext disabled={page >= pages} onClick={() => onChange(page + 1)}>
+                    {t('common.next')}
+                </PaginationNext></PaginationItem>
+            </PaginationContent>
+        </Pagination>
     )
 }

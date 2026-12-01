@@ -93,6 +93,7 @@ livingmemory/
 │   ├── page.css                # 管理页滚动区域与画像详情样式
 │   ├── settings-panel.tsx      # 当前插件实例的配置表单与保存操作
 │   ├── guide-panel.tsx         # 插件配置指南：首次配置、检索示例与常用对话规则
+│   ├── page-outline.tsx        # 配置页与指南页共用的分组目录与标题跳转
 │   ├── memory-deletion-dialog.tsx # 删除选中记忆及清空预设的确认弹窗
 │   ├── memory-entry-editor.tsx # 手动新建与编辑记忆共用的表单
 │   ├── preset-actions.tsx      # 预设操作菜单、导入确认与 JSON 下载

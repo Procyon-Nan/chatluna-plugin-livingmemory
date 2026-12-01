@@ -1,4 +1,5 @@
-preset.placeholder: Select a preset
+preset.current: "Preset: {name}"
+preset.none: None
 nativeMemory.title: The built-in memory plugin is also running
 nativeMemory.description: LivingMemory and the built-in memory plugin have similar features. We recommend enabling only one.
 nativeMemory.risk: Running both may use extra tokens or cause unexpected issues.
@@ -113,7 +114,7 @@ profiles.empty: No user profile has been generated for this preset
 profiles.directory: User directory
 profiles.linkedMemories: Linked memories
 profiles.search: Search by name or user ID
-profiles.clearSearch: Clear search
+common.clearSearch: Clear search
 profiles.noMatch: No matching users
 profiles.noMemories: This profile has no linked memories.
 profiles.unavailableMemories: 'Linked memories no longer available: {count}.'
@@ -146,7 +147,7 @@ tab.settings: Plugin configuration
 tab.guide: Plugin configuration guide
 guide.start: Getting started
 guide.intro: Choose your models and conversations, then try a search with one memory. The following sections explain when the bot saves and recalls memories, how to use profiles, and how Dream organizes existing memories.
-guide.contents: On this page
+common.contents: On this page
 guide.models.title: Choose your models
 guide.models.text: Under Plugin configuration → Model configuration, choose a main model that supports tool calls. It extracts and organizes memories and updates user profiles and persona cards. The recall model decides whether to look up memories. The embedding model converts memories and queries into vectors so the plugin can compare their meanings. An optional reranker reorders the candidate memories by their relevance to the query. Select Save settings to apply these choices to all presets in this plugin instance.
 guide.openSettings: Open plugin configuration
@@ -174,7 +175,6 @@ guide.dream.manual.title: Manual runs review a whole preset
 guide.dream.manual.text: Once a preset has at least 30 active memories, select it under Memories and click Run Dream. Dream groups its active memories by similarity and reviews each group in turn. The 30-memory minimum applies only to manual runs.
 guide.dream.result.title: See what changed
 guide.dream.result.text: Open Jobs for the same preset to see how many memories Dream processed, which operations it performed, and any errors. Changes are saved directly to Memories. To see the original entries after a merge or split, change the status filter to Archived.
-settings.scope: Plugin settings apply to all presets.
 settings.save: Save settings
 settings.discard: Discard changes
 settings.saved: Settings saved
