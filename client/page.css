@@ -1,3 +1,10 @@
+[data-focus="routing:livingmemory/"] > h3 {
+    font-size: var(--text-lg);
+    line-height: var(--text-lg--line-height);
+    padding-bottom: calc(var(--spacing) * 2);
+    border-bottom: 1px solid var(--border);
+}
+
 main:has(.livingmemory-page),
 .livingmemory-page,
 .livingmemory-page .overflow-y-auto {
