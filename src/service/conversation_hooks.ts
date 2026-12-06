@@ -5,6 +5,7 @@ import type { ObservedEvent } from '@chatluna/chat-observer'
 import type {} from '@chatluna/chat'
 import type {} from '@chatluna/conversations'
 import { ChatMessage, type ChatMessageMeta } from '@chatluna/message'
+import { InjectionTrace, type InjectionSection } from './injection_trace.ts'
 import { createSpeakerKey } from './memory/speaker_identity.ts'
 import type { LivingMemoryLogger } from './logging/logger.ts'
 import { formatLogScope } from './logging/logger.ts'
@@ -60,6 +61,7 @@ interface RunningTurn {
     settings: RouteSettings
     speakerKeys: Set<string>
     beforeWakeIds: Set<string>
+    trace: InjectionTrace | undefined
 }
 
 export class LivingMemoryConversationHooks {
@@ -86,15 +88,24 @@ export class LivingMemoryConversationHooks {
         }))
         this.disposables.push(this.ctx.on('agent/before-request', async request => {
             const turn = this.turns.get(request.agent)
-            if (!turn || !this.isCurrent(turn)) return
+            if (!turn?.trace) return
+            delete turn.trace.prepared
+            if (!this.isCurrent(turn)) return
             if (turn.settings.enableUserProfileInjection) this.collectTurnSpeakers(request.agent, turn)
-            const text = await this.renderInjection(turn)
+            const sections = await this.renderInjection(turn)
+            const text = sections.map(section => section.text).filter(Boolean).join('\n\n')
             if (!text || request.signal.aborted || this.turns.get(request.agent) !== turn || !this.isCurrent(turn)) return
-            request.append(ChatMessage.notice('chatluna:livingmemory', text))
+            const notice = ChatMessage.notice('chatluna:livingmemory', text)
+            request.append(notice)
+            turn.trace.prepared = { notice, sections }
             this.options.logger.diagnosticSummary(() => ({
                 event: '记忆注入',
                 detail: `${formatLogScope(turn.state.scope)}; 注入长度：${text.length} 字符`
             }))
+        }))
+        this.disposables.push(this.ctx.on('chatluna/agent-dispatch', event => {
+            const running = this.turns.get(event.agent)
+            if (running?.number === event.turn) running.trace?.onDispatch(event)
         }))
         this.disposables.push(this.ctx.on('chatluna/engine-preset', ({ agent, presetId }) => {
             const key = agent.options.conversationKey
@@ -128,6 +139,7 @@ export class LivingMemoryConversationHooks {
             const running = this.turns.get(agent)
             this.turns.delete(agent)
             if (!running) return
+            void running.trace?.finish(this.ctx.conversations, { sessionId: agent.session.id, turn: running.number })
             const { state } = running
             void this.finishTurn(state, running.number, reason === 'completed').catch((error) =>
                 this.logScheduleError(state.scope.conversationId, error))
@@ -207,7 +219,8 @@ export class LivingMemoryConversationHooks {
             const state = this.stateOf(key, String(head.sessionId), presetId, boundary)
             // 框架会把唤醒前的旁听消息并入首批输入；这些发言人的画像只由唤醒窗口决定。
             const beforeWakeIds = new Set(opening.slice(0, wakeIndex).map(input => input.id))
-            this.turns.set(agent, { state, settings, speakerKeys, beforeWakeIds, routeId, number: turn })
+            const trace = settings.enableSnapshotInjection || settings.enableUserProfileInjection ? new InjectionTrace() : undefined
+            this.turns.set(agent, { state, settings, speakerKeys, beforeWakeIds, routeId, number: turn, trace })
             state.deliveries.set(turn, { settings, routeId, pendingMessageIds: new Set(), drained: false })
         } catch (error) {
             this.options.logger.summary('准备本轮记忆上下文失败', key, 'warn', error)
@@ -235,17 +248,17 @@ export class LivingMemoryConversationHooks {
 
     private async renderInjection({ state, speakerKeys, settings }: RunningTurn) {
         const { scope } = state
-        const sections: string[] = []
+        const sections: InjectionSection[] = []
         if (settings.enableSnapshotInjection) {
             const snapshot = await this.options.repository.getLatestSnapshotByScope(snapshotScopeOf(scope, settings))
             const lines = renderSnapshotText(snapshot?.items ?? []).split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-            if (lines.length) sections.push(`<memory>\n${lines.map(line => `- ${line}`).join('\n')}\n</memory>`)
+            sections.push({ label: '记忆快照', text: lines.length ? `<memory>\n${lines.map(line => `- ${line}`).join('\n')}\n</memory>` : '' })
         }
         if (settings.enableUserProfileInjection) {
             const profiles = await this.options.userProfiles.renderForSpeakers(scope.presetId, [...speakerKeys])
-            if (profiles) sections.push(`<users_profile>\n${profiles}\n</users_profile>`)
+            sections.push({ label: '用户画像', text: profiles ? `<users_profile>\n${profiles}\n</users_profile>` : '' })
         }
-        return sections.join('\n\n')
+        return sections
     }
 
     private changeScope(key: string, sessionId: string, presetId: string | undefined, sessionChanged: boolean) {
