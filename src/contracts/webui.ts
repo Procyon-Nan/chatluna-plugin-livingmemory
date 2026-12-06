@@ -1,4 +1,4 @@
-import type { MemoryEntryRecord, MemorySourceLabel, MemoryJobRecord, PresetPersonaSource } from './memory.ts'
+import type { MemoryEntryRecord, MemorySourceLabel, PresetPersonaSource } from './memory.ts'
 import type { MemoryListQuery } from './rpc.ts'
 import type { DreamTriggerResult, MemoryServiceStatus } from './workflows.ts'
 
@@ -59,19 +59,6 @@ export interface LivingMemoryStatusSnapshot extends MemoryServiceStatus {
     presets: string[]
 }
 
-export interface LivingMemoryJobView {
-    id: string
-    presetId: string
-    conversationId: string
-    kind: MemoryJobRecord['kind']
-    status: MemoryJobRecord['status']
-    detail: string
-    error: string | null
-    createdAt: number
-    startedAt: number | null
-    finishedAt: number | null
-}
-
 export interface LivingMemoryPersonaView {
     presetId: string
     card: string
@@ -123,4 +110,4 @@ export type LivingMemoryEntriesParams = Pick<
 >
 
 export type { DreamTriggerResult }
-export type { MemoryEntryRecord, MemoryJobRecord }
+export type { MemoryEntryRecord }

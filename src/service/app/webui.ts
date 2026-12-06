@@ -13,7 +13,6 @@ import { formatConversationPeer, resolveConversationSources, type SourcePeer } f
 import type {
     LivingMemoryEntriesSnapshot,
     LivingMemoryEntryView,
-    LivingMemoryJobView,
     LivingMemoryPersonaView,
     LivingMemoryProfilesSnapshot,
     LivingMemoryProfileView,
@@ -25,7 +24,6 @@ import type {
 import type {
     LivingMemoryPresetExport,
     MemoryEntryWithSource,
-    MemoryJobRecord,
     MemorySnapshotRecord,
     PresetPersonaCardInfo
 } from '../../contracts/memory.ts'
@@ -96,18 +94,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
             return speakers.map(({ speakerKey, speakerLabel }) => ({ speakerKey, speakerLabel }))
         },
         refreshOn
-    })
-
-    ctx.chatluna_webui.state('livingmemory.jobs', {
-        params: Schema.object({ presetId: Schema.string().required() }),
-        get: async ({ presetId }: { presetId: string }): Promise<LivingMemoryJobView[]> => {
-            const page = await ui.admin.listJobs({
-                presetId,
-                pageSize: 100
-            })
-            return page.items.map(toJobView)
-        },
-        refreshOn: ['livingmemory/job-change', ...refreshOn]
     })
 
     ctx.chatluna_webui.state('livingmemory.persona', {
@@ -435,19 +421,6 @@ const toEntryView = (entry: MemoryEntryWithSource): LivingMemoryEntryView => ({
     sourceLabel: entry.sourceLabel,
     createdAt: entry.createdAt.getTime(),
     updatedAt: entry.updatedAt.getTime()
-})
-
-const toJobView = (job: MemoryJobRecord): LivingMemoryJobView => ({
-    id: job.id,
-    presetId: job.presetId,
-    conversationId: job.conversationId,
-    kind: job.kind,
-    status: job.status,
-    detail: job.detail ?? '',
-    error: job.error,
-    createdAt: job.createdAt.getTime(),
-    startedAt: job.startedAt === null ? null : job.startedAt.getTime(),
-    finishedAt: job.finishedAt === null ? null : job.finishedAt.getTime()
 })
 
 const toPersonaView = (card: PresetPersonaCardInfo): LivingMemoryPersonaView => ({

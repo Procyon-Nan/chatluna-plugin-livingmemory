@@ -2,8 +2,6 @@ import type {
     MemoryEntryRecord,
     MemoryEntryStatus,
     MemoryEntryType,
-    MemoryJobRecord,
-    MemoryJobStatus,
     PresetSpeakerRecord,
     UserProfileRecord
 } from './memory.ts'
@@ -26,12 +24,6 @@ export interface MemoryListQuery extends MemoryListFilter, PageRequest {}
 export interface SnapshotListQuery extends PageRequest {
     presetId: string
     conversationId?: string
-}
-
-export interface JobListQuery extends PageRequest {
-    presetId: string
-    kind?: MemoryJobRecord['kind']
-    status?: MemoryJobStatus
 }
 
 export interface UserProfileListQuery extends PageRequest {

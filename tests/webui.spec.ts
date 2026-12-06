@@ -418,14 +418,12 @@ it('overwrites a profile with the edited text', async () => {
         assert.equal(updated?.content, '新内容')
     })
 })
-it('refreshes the task list from its own repository and preserves partial Dream results', async () => {
+it('refreshes index status when a background job changes', async () => {
     await withWebUI(async (_ctx, repository, ui) => {
         const job = await repository.createJob({ presetId: 'preset-1', conversationId: 'c' }, 'dream', 'manual')
         await repository.updateJob(job.id, { status: 'partial' })
         assert.deepEqual(ui.events, ['livingmemory/job-change', 'livingmemory/job-change'])
-        assert.ok(ui.refresh.get('livingmemory.jobs')?.includes(ui.events[1]!))
-        const rows = await ui.read('livingmemory.jobs', { presetId: 'preset-1' }) as { id: string; status: string }[]
-        assert.deepEqual(rows.map(({ id, status }) => [id, status]), [[job.id, 'partial']])
+        assert.ok(ui.refresh.get('livingmemory.status')?.includes(ui.events[1]!))
     })
 })
 

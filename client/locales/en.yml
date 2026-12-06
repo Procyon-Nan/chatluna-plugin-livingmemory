@@ -16,7 +16,6 @@ transfer.imported: 'Imported into “{target}”: {entries} memories, {profiles}
 empty.noPreset: No preset data yet. Create your first memory or import a file.
 
 tab.entries: Memories
-tab.jobs: Jobs
 tab.personas: Personas
 
 status.active: Active
@@ -74,25 +73,11 @@ field.createdAt: Created
 field.updatedAt: Updated
 field.content: Content
 
-jobs.dream: Run Dream
-jobs.dreamStarted: 'Dream started for “{preset}”'
-jobs.dreamRunning: 'Dream is already running for “{preset}”'
-jobs.dreamInsufficient: 'Not enough memories in “{preset}” to run Dream'
-jobs.rebuildIndex: Rebuild vector index
-jobs.empty: No jobs recorded yet
-jobs.startedAt: Started
-jobs.finishedAt: Finished
-jobs.id: Job ID
-jobs.detail: View original record
-job.kind.extract: Memory extraction
-job.kind.dream: Dream
-job.kind.recall: Memory recall
-job.kind.index: Index maintenance
-job.status.pending: Pending
-job.status.running: Running
-job.status.completed: Completed
-job.status.partial: Partial
-job.status.failed: Failed
+entries.dream: Run Dream
+entries.dreamStarted: 'Dream started for “{preset}”'
+entries.dreamRunning: 'Dream is already running for “{preset}”'
+entries.dreamInsufficient: 'Not enough memories in “{preset}” to run Dream'
+entries.rebuildIndex: Rebuild vector index
 
 personas.empty: This preset has no persona card yet
 personas.stale: Preset changed
@@ -174,7 +159,7 @@ guide.dream.auto.text: Conversation rules enable Dream after extraction by defau
 guide.dream.manual.title: Manual runs review a whole preset
 guide.dream.manual.text: Once a preset has at least 30 active memories, select it under Memories and click Run Dream. Dream groups its active memories by similarity and reviews each group in turn. The 30-memory minimum applies only to manual runs.
 guide.dream.result.title: See what changed
-guide.dream.result.text: Open Jobs for the same preset to see how many memories Dream processed, which operations it performed, and any errors. Changes are saved directly to Memories. To see the original entries after a merge or split, change the status filter to Archived.
+guide.dream.result.text: Check the runtime logs to see how many memories Dream processed, which operations it performed, and any errors. Changes are saved directly to Memories. To see the original entries after a merge or split, change the status filter to Archived.
 settings.save: Save settings
 settings.discard: Discard changes
 settings.saved: Settings saved

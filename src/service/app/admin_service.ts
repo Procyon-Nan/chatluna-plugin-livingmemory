@@ -4,7 +4,6 @@ import type {
     LivingMemorySearchDetailedResult,
     LivingMemorySearchInput,
     MemoryEntryRecord,
-    MemoryJobRecord,
     MemoryMutationInput,
     MemoryScope,
     MemorySnapshotRecord,
@@ -13,7 +12,6 @@ import type {
     PresetSpeakerRecord
 } from '../../contracts/memory.ts'
 import type {
-    JobListQuery,
     MemoryListFilter,
     MemoryListQuery,
     PageResult,
@@ -31,7 +29,6 @@ import type { LivingMemoryVectorIndexService } from '../vector_index/service.ts'
 import type { LivingMemoryConfig } from '../../contracts/workflows.ts'
 import { createMemoryServiceStatus } from './config_status.ts'
 import {
-    filterJobList,
     filterSnapshotList,
     filterUserProfileList
 } from '../../query.ts'
@@ -135,15 +132,6 @@ export class LivingMemoryAdminService {
 
     async deleteSnapshot(snapshotId: string) {
         await this.deps.repository.deleteSnapshot(snapshotId)
-    }
-
-    async listJobs(
-        query: JobListQuery
-    ): Promise<PageResult<MemoryJobRecord>> {
-        return filterJobList(
-            await this.deps.repository.listJobsByPreset(query.presetId),
-            query
-        )
     }
 
     runDream(presetId: string): Promise<DreamTriggerResult> {

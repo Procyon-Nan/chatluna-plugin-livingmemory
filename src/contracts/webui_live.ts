@@ -3,7 +3,6 @@ import type {
     LivingMemoryEntriesParams,
     LivingMemoryEntriesSnapshot,
     LivingMemoryEntryView,
-    LivingMemoryJobView,
     LivingMemoryPersonaView,
     LivingMemoryProfilesSnapshot,
     LivingMemorySearchHitView,
@@ -34,7 +33,6 @@ declare module '@chatluna/ui-client/client' {
     interface States {
         'livingmemory.entries': LivingMemoryEntriesSnapshot
         'livingmemory.speakers': LivingMemorySpeakerView[]
-        'livingmemory.jobs': LivingMemoryJobView[]
         'livingmemory.persona': { persona: LivingMemoryPersonaView | null }
         'livingmemory.profiles': LivingMemoryProfilesSnapshot
         'livingmemory.profileMemories': LivingMemoryEntryView[]

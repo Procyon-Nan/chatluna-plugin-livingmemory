@@ -49,13 +49,12 @@ guide.dream.auto.text: 对话规则中的「是否在提取新记忆后进行 Dr
 guide.dream.manual.title: 手动整理：检查整个预设
 guide.dream.manual.text: 预设里至少有 30 条活跃记忆时，可以在「记忆」页选择该预设，点「运行 Dream」。Dream 会把活跃记忆按内容相关性分组，逐组检查。30 条的门槛只用于手动整理。
 guide.dream.result.title: 查看整理结果
-guide.dream.result.text: 在同一预设的「任务」页查看处理条数、操作统计和失败原因。改动会直接保存到「记忆」页；要查看合并或拆分前的原条目，把状态筛选切到「已归档」。
+guide.dream.result.text: 运行日志中可查看 Dream 的处理条数、操作统计和失败原因。改动会直接保存到「记忆」页；要查看合并或拆分前的原条目，把状态筛选切到「已归档」。
 settings.save: 保存设置
 settings.discard: 放弃更改
 settings.saved: 设置已保存
 settings.noEntry: 当前实例未通过配置文件加载，无法在此编辑。
 settings.noSchema: 无法读取 LivingMemory 的配置表单。
-tab.jobs: 任务
 tab.personas: 人设卡片
 
 status.active: 活跃
@@ -113,25 +112,11 @@ field.createdAt: 创建
 field.updatedAt: 更新
 field.content: 内容
 
-jobs.dream: 运行 Dream
-jobs.dreamStarted: 「{preset}」的 Dream 已启动
-jobs.dreamRunning: 「{preset}」已有 Dream 在运行
-jobs.dreamInsufficient: 「{preset}」可整理的记忆不足
-jobs.rebuildIndex: 重建向量索引
-jobs.empty: 还没有任务记录
-jobs.startedAt: 开始
-jobs.finishedAt: 结束
-jobs.id: 任务 ID
-jobs.detail: 查看原始记录
-job.kind.extract: 记忆提取
-job.kind.dream: Dream 整理
-job.kind.recall: 记忆召回
-job.kind.index: 索引维护
-job.status.pending: 排队中
-job.status.running: 运行中
-job.status.completed: 已完成
-job.status.partial: 部分完成
-job.status.failed: 失败
+entries.dream: 运行 Dream
+entries.dreamStarted: 「{preset}」的 Dream 已启动
+entries.dreamRunning: 「{preset}」已有 Dream 在运行
+entries.dreamInsufficient: 「{preset}」可整理的记忆不足
+entries.rebuildIndex: 重建向量索引
 
 personas.empty: 当前预设还没有人设卡片
 personas.stale: 预设已变更

@@ -3,11 +3,9 @@ import type {
     MemoryEntryRecord,
     MemoryEntryStatus,
     MemoryEntryType,
-    MemoryJobRecord,
     MemorySnapshotRecord
 } from './contracts/memory.ts'
 import type {
-    JobListQuery,
     MemoryListFacets,
     PageResult,
     SnapshotListQuery,
@@ -82,22 +80,6 @@ export const filterSnapshotList = (
         (item) =>
             query.conversationId == null ||
             item.conversationId === query.conversationId
-    )
-
-    const sorted = filtered.sort(
-        (left, right) => +right.createdAt - +left.createdAt
-    )
-    return paginate(sorted, query.page, query.pageSize)
-}
-
-export const filterJobList = (
-    items: MemoryJobRecord[],
-    query: JobListQuery
-): PageResult<MemoryJobRecord> => {
-    const filtered = items.filter(
-        (item) =>
-            (query.kind == null || item.kind === query.kind) &&
-            (query.status == null || item.status === query.status)
     )
 
     const sorted = filtered.sort(

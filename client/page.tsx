@@ -61,7 +61,6 @@ import { MemoryDeletionDialog, type DeleteMemoriesTarget } from './memory-deleti
 import type { MemoryListFilter } from '../src/contracts/rpc.ts'
 import type {
     LivingMemoryEntryView,
-    LivingMemoryJobView,
     LivingMemoryPersonaView,
     LivingMemoryProfileView,
     LivingMemorySearchHitView,
@@ -89,10 +88,10 @@ const formatTime = (at: number | null | undefined) => {
 
 const statuses = ['active', 'archived', 'all'] as const
 type StatusFilter = (typeof statuses)[number]
-const tabs = ['entries', 'profiles', 'personas', 'snapshots', 'jobs', 'search', 'settings', 'guide'] as const
+const tabs = ['entries', 'profiles', 'personas', 'snapshots', 'search', 'settings', 'guide'] as const
 type Tab = (typeof tabs)[number]
 
-/** 管理页：记忆检索与编辑、任务列表、人设卡片、预设导入导出。 */
+/** 管理页：记忆检索与编辑、人设卡片、预设导入导出。 */
 export function LivingMemoryPage() {
     const t = useT()
     const status = useLive('livingmemory.status')
@@ -129,8 +128,6 @@ export function LivingMemoryPage() {
                 return <PersonaPanel key={active} presetId={active} />
             case 'snapshots':
                 return <SnapshotsPanel key={active} presetId={active} />
-            case 'jobs':
-                return <JobsPanel presetId={active} />
             case 'search':
                 return <SearchPanel key={active} presetId={active} />
         }
@@ -289,7 +286,7 @@ function EntriesPanel({ presetId, initialStatus, createButton }: { presetId: str
                 </Select>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                     <Button variant="outline" onClick={() => void callAction('livingmemory.rebuildIndex', { presetId }).catch(report)}>
-                        {t('jobs.rebuildIndex')}
+                        {t('entries.rebuildIndex')}
                     </Button>
                     <RunDreamButton presetId={presetId} />
                     {createButton}
@@ -958,78 +955,16 @@ function RunDreamButton({ presetId }: { presetId: string }) {
         setPending(true)
         try {
             const result = await callAction('livingmemory.dream', { presetId })
-            if (result.started) toast.success(t('jobs.dreamStarted', { preset: presetId }))
-            else if (result.reason === 'preset-locked') toast.info(t('jobs.dreamRunning', { preset: presetId }))
-            else if (result.reason === 'insufficient-memories') toast.info(t('jobs.dreamInsufficient', { preset: presetId }))
+            if (result.started) toast.success(t('entries.dreamStarted', { preset: presetId }))
+            else if (result.reason === 'preset-locked') toast.info(t('entries.dreamRunning', { preset: presetId }))
+            else if (result.reason === 'insufficient-memories') toast.info(t('entries.dreamInsufficient', { preset: presetId }))
         } catch (error) {
             report(error)
         } finally {
             setPending(false)
         }
     }
-    return <Button variant="outline" disabled={pending} onClick={run}>{t('jobs.dream')}</Button>
-}
-
-function JobsPanel({ presetId }: { presetId: string }) {
-    const t = useT()
-    const { data, error } = useLive('livingmemory.jobs', { presetId })
-    if (error) return <Alert variant="destructive">{error}</Alert>
-    if (!data) return <Skeleton className="h-12 w-full" />
-    if (!data.length) return <EmptyState title={t('jobs.empty')} />
-    const days = Map.groupBy(data, job => calendarDate(new Date(job.createdAt)))
-    return (
-        <div className="@container min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-6xl space-y-7 px-1 py-2">
-                {Array.from(days, ([day, jobs]) => (
-                    <section key={day}>
-                        <h2 className="mb-1 border-b border-border pb-2 text-sm font-semibold tabular-nums">{day}</h2>
-                        <ul className="divide-y divide-border/60">
-                            {jobs.map(job => <JobRow key={job.id} job={job} />)}
-                        </ul>
-                    </section>
-                ))}
-            </div>
-        </div>
-    )
-}
-
-function JobRow({ job }: { job: LivingMemoryJobView }) {
-    const t = useT()
-    const [summary, ...detailLines] = job.detail.split('\n', 3)
-    const operations = job.kind === 'dream' && job.detail !== job.error ? detailLines.shift() : undefined
-    const error = job.error?.split('\n', 1)[0]
-    const rawDetail = detailLines.length ? job.detail : ''
-    const stack = job.error && job.error !== error && !rawDetail.includes(job.error) ? job.error : ''
-    const record = [rawDetail, stack].filter(Boolean).join('\n\n')
-    const created = new Date(job.createdAt)
-    return (
-        <li>
-            <details className="group">
-                <summary className="grid cursor-pointer list-none grid-cols-[3rem_1fr_auto_1rem] items-baseline gap-x-3 gap-y-1 rounded-md px-2 py-3 text-sm hover:bg-muted/40 focus-visible:outline-ring @xl:grid-cols-[3rem_7rem_5rem_minmax(0,1fr)_1rem] [&::-webkit-details-marker]:hidden">
-                    <time dateTime={created.toISOString()} className="text-xs tabular-nums text-muted-foreground">{clockTime(created)}</time>
-                    <span className="font-medium">{t(`job.kind.${job.kind}`)}</span>
-                    <span data-status={job.status} className="text-xs font-medium text-muted-foreground data-[status=failed]:text-destructive data-[status=running]:text-primary data-[status=partial]:text-foreground">{t(`job.status.${job.status}`)}</span>
-                    <span className="col-span-full row-start-2 min-w-0 space-y-0.5 @xl:col-span-1 @xl:col-start-4 @xl:row-start-1">
-                        {summary && summary !== error && <span className="line-clamp-1 text-muted-foreground group-open:line-clamp-none [overflow-wrap:anywhere]">{summary}</span>}
-                        {error && <span className="line-clamp-1 text-destructive group-open:line-clamp-none [overflow-wrap:anywhere]">{error}</span>}
-                    </span>
-                    <span aria-hidden="true" className="col-start-4 row-start-1 self-center justify-self-center text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none @xl:col-start-5">›</span>
-                </summary>
-                <div className="mb-3 ml-2 space-y-3 border-l-2 border-border py-1 pl-4 text-sm">
-                    <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
-                        {job.startedAt !== null && <div><dt className="inline">{t('jobs.startedAt')} · </dt><dd className="inline">{formatTime(job.startedAt)}</dd></div>}
-                        {job.finishedAt !== null && <div><dt className="inline">{t('jobs.finishedAt')} · </dt><dd className="inline">{formatTime(job.finishedAt)}</dd></div>}
-                        <div><dt className="inline">{t('jobs.id')} · </dt><dd className="inline font-mono [overflow-wrap:anywhere]">{job.id}</dd></div>
-                    </dl>
-                    {operations && <p className="text-muted-foreground [overflow-wrap:anywhere]">{operations}</p>}
-                    {record && <details>
-                        <summary className="cursor-pointer text-muted-foreground">{t('jobs.detail')}</summary>
-                        <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap bg-muted/40 p-3 text-xs leading-relaxed [overflow-wrap:anywhere]">{record}</pre>
-                    </details>}
-                </div>
-            </details>
-        </li>
-    )
+    return <Button variant="outline" disabled={pending} onClick={run}>{t('entries.dream')}</Button>
 }
 
 function PersonaPanel({ presetId }: { presetId: string }) {
