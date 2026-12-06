@@ -6,7 +6,6 @@ import type {
 } from '../src/contracts/workflows.ts'
 import type { MemoryScope, MemorySourceMessage } from '../src/contracts/memory.ts'
 import {
-    type ExtractionJobRepository,
     LivingMemoryExtractionCoordinator,
     planExtractionChunks
 } from '../src/service/workflows/extraction/coordinator.ts'
@@ -15,7 +14,6 @@ import { FrameworkHistoryFixture, historyMessage } from './chat-history-test-uti
 import type { LivingMemoryExtractionResult } from '../src/service/workflows/extraction/extractor.ts'
 import {
     createCapturedLogger,
-    createJobStore,
     createMemoryEntry,
     scope as baseScope,
     waitFor
@@ -48,7 +46,6 @@ interface CoordinatorHarnessOptions {
     framework?: FrameworkHistoryFixture
     head?: () => Promise<number>
     extract?: () => Promise<LivingMemoryExtractionResult>
-    createFailedJob?: ExtractionJobRepository['createFailedJob']
     appendExtractedMemories?: ExtractionMemoryWriter['appendExtractedMemories']
 }
 
@@ -57,7 +54,6 @@ interface CoordinatorHarness {
     includeOverheard: boolean
     coordinator: LivingMemoryExtractionCoordinator
     messageLog: TestHistory
-    jobStore: ReturnType<typeof createJobStore>
     appended: {
         scope: MemoryScope
         sourceOriginMessages: MemorySourceMessage[]
@@ -77,7 +73,6 @@ const createHarness = (
     options: CoordinatorHarnessOptions = {}
 ): CoordinatorHarness => {
     const extract = options.extract
-    const jobStore = createJobStore()
     const appended: CoordinatorHarness['appended'] = []
     const queued: string[][] = []
     const dreamFlags: boolean[] = []
@@ -140,8 +135,7 @@ const createHarness = (
                 Promise.resolve(createExtractionResult()))
         }
     }
-    const repository: ExtractionJobRepository & ExtractionMemoryWriter = {
-        createFailedJob: options.createFailedJob ?? jobStore.createFailedJob,
+    const repository: ExtractionMemoryWriter = {
         appendExtractedMemories:
             options.appendExtractedMemories ??
             (async (
@@ -170,7 +164,6 @@ const createHarness = (
     const coordinator = new LivingMemoryExtractionCoordinator(
         options.framework ? new LivingMemoryChatHistory(options.framework) : messageLog,
         repository,
-        repository,
         formatter,
         extractor,
         { resolveOrGenerateCardText: async () => '你是测试助手。' },
@@ -185,7 +178,6 @@ const createHarness = (
         includeOverheard: options.includeOverheard ?? false,
         coordinator,
         messageLog,
-        jobStore,
         appended,
         queued,
         dreamFlags,
@@ -614,20 +606,18 @@ describe('LivingMemoryExtractionCoordinator', () => {
             entry('assistant', 'a2')
         ])
 
-        // 连续两次失败：游标不动，不记任务
+        // 连续两次失败：游标不动
         await queueExtraction(harness)
         await waitFor(() => harness.warnings.length === 1, 'first failure')
         await queueExtraction(harness)
         await waitFor(() => harness.warnings.length === 2, 'second failure')
-        assert.equal(harness.jobStore.jobs.length, 0)
 
-        // 第三次失败达到上限：块 1 记任务放弃，同次排干继续块 2 并成功
+        // 第三次失败达到上限：放弃块 1，同次排干继续块 2 并成功
         await queueExtraction(harness)
         await waitFor(
             () => harness.getExtractorCalls() === 4,
             'abandon and next'
         )
-        assert.equal(harness.jobStore.jobs.length, 1)
         assert.ok(harness.getExtractorInputs()[0].includes('q1'))
         assert.ok(harness.getExtractorInputs()[3].includes('q2'))
     })
@@ -695,10 +685,9 @@ describe('LivingMemoryExtractionCoordinator', () => {
         await queueExtraction(harness)
         await waitFor(() => calls === 2, 'configured model retry')
         assert.equal(harness.getExtractorInputs()[0], harness.getExtractorInputs()[1])
-        assert.equal(harness.jobStore.jobs.length, 0)
     })
 
-    it('writes extracted memories without creating jobs', async () => {
+    it('writes extracted memories', async () => {
         const result = createExtractionResult({
             extracted: [createExtractedMemory()]
         })
@@ -720,7 +709,6 @@ describe('LivingMemoryExtractionCoordinator', () => {
             'post-extraction task queued'
         )
         assert.deepEqual(harness.queued, [['extracted-0']])
-        assert.equal(harness.jobStore.jobs.length, 0)
     })
 
     it('submits window speakers with extracted memories for registry coverage', async () => {
@@ -780,7 +768,7 @@ describe('LivingMemoryExtractionCoordinator', () => {
         assert.deepEqual(harness.appended[0].windowSpeakers.map((speaker) => speaker.speakerLabel), ['用户B'])
     })
 
-    it('records a failed job and consumes the chunk on parse errors', async () => {
+    it('logs the parse failure and consumes the chunk on parse errors', async () => {
         const harness = createHarness({
             window: 2,
             extract: () =>
@@ -794,7 +782,7 @@ describe('LivingMemoryExtractionCoordinator', () => {
             entry('assistant', 'a')
         ])
         await queueExtraction(harness)
-        await waitFor(() => harness.jobStore.jobs.length === 1, 'parse job')
+        await waitFor(() => harness.warnings.some(line => String(line).includes('记忆提取结果解析失败')), 'parse warning')
         assert.equal(harness.getExtractorCalls(), 1)
 
         // 解析失败视为该块已消费，不重试
@@ -877,7 +865,7 @@ describe('LivingMemoryExtractionCoordinator', () => {
         assert.ok(!harness.getExtractorInputs()[0].includes('new-q'))
     })
 
-    it('cancels an in-flight drain without recording a failed job or committing memories', async () => {
+    it('cancels an in-flight drain without committing memories', async () => {
         const harness = createHarness({
             window: 2,
             extract: async () => {
@@ -906,8 +894,7 @@ describe('LivingMemoryExtractionCoordinator', () => {
 
         await harness.coordinator.stop()
 
-        // 取消不写失败任务、不提交记忆
-        assert.deepEqual(harness.jobStore.jobs, [])
+        // 取消后不提交记忆
         assert.deepEqual(harness.appended, [])
 
         // 停止后不再接收新触发

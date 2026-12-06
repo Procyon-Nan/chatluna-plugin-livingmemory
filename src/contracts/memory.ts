@@ -2,17 +2,10 @@ export const memoryEntryTypes = ['identity', 'preference', 'fact', 'plan', 'cont
 
 export const MAX_MEMORY_KEYWORDS = 12
 
-export const memoryJobKinds = ['recall', 'extract', 'dream', 'index'] as const
-
-export const memoryJobStatuses = ['pending', 'running', 'completed', 'partial', 'failed'] as const
-
 export const memoryEntryStatuses = ['active', 'archived'] as const
 
 export type MemoryEntryType = (typeof memoryEntryTypes)[number]
 export type MemoryEntryStatus = (typeof memoryEntryStatuses)[number]
-export type MemoryJobKind = (typeof memoryJobKinds)[number]
-export type MemoryJobStatus = (typeof memoryJobStatuses)[number]
-
 export const livingMemorySearchMemoryTypes = [...memoryEntryTypes, 'all'] as const
 
 export type LivingMemorySearchMemoryType = (typeof livingMemorySearchMemoryTypes)[number]
@@ -137,21 +130,6 @@ export interface MemorySnapshotRecord extends SnapshotScope {
   query: string
   items: AgenticMemorySnapshotItem[]
   createdAt: Date
-}
-
-export interface MemoryJobRecord {
-  id: string
-  presetId: string
-  conversationId: string
-  kind: MemoryJobKind
-  status: MemoryJobStatus
-  input: string
-  detail: string | null
-  error: string | null
-  createdAt: Date
-  startedAt: Date | null
-  finishedAt: Date | null
-  updatedAt: Date
 }
 
 export interface UserProfileRecord {

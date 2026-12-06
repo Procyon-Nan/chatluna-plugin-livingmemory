@@ -10,7 +10,7 @@ import { LivingMemoryMutationService } from './service/app/mutation_service.ts'
 import { LivingMemoryMemoryProviders } from './service/app/memory_providers.ts'
 import { LivingMemoryLogger } from './service/logging/logger.ts'
 import { registerLivingMemoryTools } from './service/memory/tools/index.ts'
-import { defineLivingMemoryTables } from './service/persistence/tables.ts'
+import { defineLivingMemoryTables, dropLegacyJobTable } from './service/persistence/tables.ts'
 import { LivingMemoryRepository } from './service/persistence/repository.ts'
 import { migrateLegacySources } from './service/persistence/source_migration.ts'
 import { activePresetOf, routeSettings } from './routing.ts'
@@ -26,9 +26,7 @@ import { LivingMemoryPresetPersonaService } from './service/memory/preset_person
 import { LivingMemoryUserProfileService } from './service/user_profile.ts'
 import { LivingMemoryDreamService } from './service/workflows/dream/service.ts'
 import { LivingMemoryDreamWorkerClient } from './service/workflows/dream/worker/client.ts'
-import { LivingMemoryDreamJobRunner } from './service/workflows/dream/job_runner.ts'
 import { LivingMemoryDreamCoordinator } from './service/workflows/dream/coordinator.ts'
-import { LivingMemoryJobTracker } from './service/workflows/job_tracker.ts'
 import { LivingMemoryMaintenance } from './service/app/maintenance.ts'
 import { LivingMemoryAdminService } from './service/app/admin_service.ts'
 import { livingMemoryCommands } from './service/app/commands.ts'
@@ -83,7 +81,6 @@ export default class LivingmemoryService extends Service {
     readonly logger: LivingMemoryLogger
     private readonly conversationHooks: LivingMemoryConversationHooks
     private readonly dreamWorker: LivingMemoryDreamWorkerClient
-    private readonly dream: LivingMemoryDreamService
     private config: LivingMemoryServiceConfig
 
     constructor(ctx: Context, config: LivingMemoryServiceConfig = DEFAULT_CONFIG) {
@@ -128,7 +125,7 @@ export default class LivingmemoryService extends Service {
             onFailure: (error) =>
                 this.logger.summary('Dream 工作线程故障', '操作：执行分组任务', 'error', error)
         })
-        this.dream = new LivingMemoryDreamService(
+        const dream = new LivingMemoryDreamService(
             ctx,
             config,
             this.repository,
@@ -148,11 +145,7 @@ export default class LivingmemoryService extends Service {
             this.searchEngine
         )
         this.dreamCoordinator = new LivingMemoryDreamCoordinator(
-            new LivingMemoryDreamJobRunner(
-                this.dream,
-                new LivingMemoryJobTracker(this.repository),
-                this.logger
-            ),
+            dream,
             this.repository,
             this.logger
         )
@@ -170,7 +163,6 @@ export default class LivingmemoryService extends Service {
         )
         this.extractionCoordinator = new LivingMemoryExtractionCoordinator(
             this.history,
-            this.repository,
             this.mutations,
             new LivingMemoryMessageFormatter(),
             new LivingMemoryExtractor(ctx, config.mainModel),
@@ -313,12 +305,10 @@ export default class LivingmemoryService extends Service {
     /**
      * 注册上述能力并启动向量索引与 Dream 工作线程。索引的就绪状态决定记忆写入
      * 能否通过 `assertPresetReady`，因此启动失败按插件加载失败处理。
-     *
-     * 先标记上次中断的任务，待工作线程启动后再安排归档清理。
      */
     async start(): Promise<Disposable> {
         await migrateLegacySources(this.ctx)
-        await this.maintenance.recoverInterruptedJobs()
+        await dropLegacyJobTable(this.ctx)
         const disposer = this.register()
         const stopMaintenance = this.maintenance.schedule()
         try {

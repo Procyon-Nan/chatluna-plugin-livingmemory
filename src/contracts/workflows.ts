@@ -6,8 +6,6 @@ import type {
     MemoryEntryRecord,
     MemoryEntryWithSource,
     MemoryEntryType,
-    MemoryJobKind,
-    MemoryJobRecord,
     MemoryMutationInput,
     MemoryUpdatePatch,
     MemoryScope,
@@ -191,29 +189,6 @@ export interface SnapshotRepository {
     deleteSnapshotsByConversation(
         conversationId: string
     ): Promise<MemorySnapshotRecord[]>
-}
-
-export interface JobRepository {
-    createJob(
-        scope: MemoryScope,
-        kind: MemoryJobKind,
-        input: string
-    ): Promise<MemoryJobRecord>
-    createFailedJob(
-        scope: MemoryScope,
-        kind: MemoryJobKind,
-        input: string,
-        error: unknown,
-        startedAt: Date
-    ): Promise<MemoryJobRecord>
-    updateJob(id: string, patch: Partial<MemoryJobRecord>): Promise<void>
-    listJobsByPreset(presetId: string): Promise<MemoryJobRecord[]>
-    /** 订阅任务行变化；返回注销函数。 */
-    watchJobs(listener: (job: MemoryJobRecord) => void): () => void
-    markStaleRunningJobsAsFailed(
-        options?: { presetId?: string; kind?: MemoryJobKind },
-        reason?: string
-    ): Promise<MemoryJobRecord[]>
 }
 
 /**

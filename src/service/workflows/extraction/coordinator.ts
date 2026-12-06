@@ -2,10 +2,7 @@ import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryExtractor } from './extractor.ts'
 import type { LivingMemoryMessageFormatter } from '../../transcript/message_formatter.ts'
 import { type QueueExtractionOptions, memorySourceId, scopeKey } from '../../memory/helpers.ts'
-import type {
-    ExtractionMemoryWriter,
-    JobRepository
-} from '../../../contracts/workflows.ts'
+import type { ExtractionMemoryWriter } from '../../../contracts/workflows.ts'
 import type {
     LivingMemoryTranscriptMessage,
     PresetPersonaResolver
@@ -38,11 +35,9 @@ interface ExtractionScopeState {
         scope: ChatHistoryScope
         options: QueueExtractionOptions
     }
-    /** 当前块连续失败次数；达到上限后放弃该块（记任务、推进游标、续排后续块）。 */
+    /** 当前块连续失败次数；达到上限后放弃该块（推进游标、续排后续块）。 */
     failStreak: number
 }
-
-export type ExtractionJobRepository = Pick<JobRepository, 'createFailedJob'>
 
 const EXTRACTION_FAIL_STREAK_LIMIT = 3
 
@@ -203,7 +198,6 @@ export class LivingMemoryExtractionCoordinator {
     private readonly runningScopeKeys = new Set<string>()
     constructor(
         private readonly messageLog: ExtractionMessageLog,
-        private readonly jobRepository: ExtractionJobRepository,
         private readonly memoryWriter: ExtractionMemoryWriter,
         private readonly formatter: ExtractionFormatter,
         private readonly extractor: ExtractionModel,
@@ -291,7 +285,7 @@ export class LivingMemoryExtractionCoordinator {
     /**
      * 停止接收新触发并取消在途排干。
      *
-     * 取消不写失败任务、不推进游标：模型已经返回、尚未提交的结果由 `run()` 的
+     * 取消不推进游标：模型已经返回、尚未提交的结果由 `run()` 的
      * 提交点决定，取消信号只保证不再进入下一次提交与后续块。
      */
     async stop() {
@@ -408,13 +402,11 @@ export class LivingMemoryExtractionCoordinator {
             delete state.chunk
             return true
         } catch (error) {
-            // 取消不是提取失败：不计失败次数、不写失败任务、不推进游标。
+            // 取消不是提取失败：不计失败次数、不推进游标。
             signal.throwIfAborted()
             return this.handleChunkFailure(
                 state,
-                batch.scope,
                 chunk,
-                messages,
                 error,
                 runLogger
             )
@@ -423,17 +415,15 @@ export class LivingMemoryExtractionCoordinator {
 
     /**
      * 单块失败处理：连续失败未达上限时中断本次排干（返回 false），下一次
-     * 触发重试同一批；达到上限时记 failed job、推进游标放弃该块（返回 true）
+     * 触发重试同一批；达到上限时推进游标放弃该块（返回 true）
      * 以续排后续块，防止游标永久卡死。
      */
-    private async handleChunkFailure(
+    private handleChunkFailure(
         state: ExtractionScopeState,
-        scope: ChatHistoryScope,
         chunk: readonly ChatHistoryEntry[],
-        messages: LivingMemoryTranscriptMessage[],
         error: unknown,
         runLogger: LivingMemoryLogger
-    ): Promise<boolean> {
+    ): boolean {
         state.failStreak += 1
         if (state.failStreak < EXTRACTION_FAIL_STREAK_LIMIT) {
             runLogger.summary(
@@ -453,12 +443,6 @@ export class LivingMemoryExtractionCoordinator {
             'warn',
             error
         )
-        await this.recordFailedExtraction(
-            scope,
-            this.formatter.toExtractionPayload(messages).input,
-            error,
-            new Date()
-        )
         state.cursorPosition = chunk[chunk.length - 1].position
         state.failStreak = 0
         delete state.chunk
@@ -473,7 +457,6 @@ export class LivingMemoryExtractionCoordinator {
         logger: LivingMemoryLogger,
         signal: AbortSignal
     ) {
-        const startedAt = new Date()
         const payload = this.formatter.toExtractionPayload(messages)
         const input = `${header}\n\n${payload.input}`
 
@@ -496,7 +479,7 @@ export class LivingMemoryExtractionCoordinator {
             logger,
             signal
         )
-        // 模型已返回但取消已到：结果不再提交，也不记失败任务。
+        // 模型已返回但取消已到：结果不再提交。
         signal.throwIfAborted()
         if (result.skippedReason != null) {
             logger.diagnosticSummary(() => ({
@@ -506,19 +489,12 @@ export class LivingMemoryExtractionCoordinator {
             return false
         }
 
-        // 校验失败的批次要保留失败记录，与正常提取到零条记忆区分。
         if (result.parseError != null) {
             const parseError = result.parseError
             logger.summary(
                 '记忆提取结果解析失败',
                 (fields) => `${formatLogScope(fields)}; 原因：${parseError}`,
                 'warn'
-            )
-            await this.recordFailedExtraction(
-                scope,
-                input,
-                `extraction parse failed: ${parseError}`,
-                startedAt
             )
             return true
         }
@@ -559,20 +535,5 @@ export class LivingMemoryExtractionCoordinator {
             detail: `${formatLogScope(scope)}; 提取记忆：${extracted.length} 条`
         }))
         return true
-    }
-
-    private async recordFailedExtraction(
-        scope: ChatHistoryScope,
-        input: string,
-        error: unknown,
-        startedAt: Date
-    ) {
-        await this.jobRepository.createFailedJob(
-            scope,
-            'extract',
-            input,
-            error,
-            startedAt
-        )
     }
 }

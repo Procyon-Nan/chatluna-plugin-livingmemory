@@ -11,8 +11,8 @@ import {
 } from '../src/service/workflows/dream/session/state.ts'
 import { LivingMemoryDreamCoordinator } from '../src/service/workflows/dream/coordinator.ts'
 import {
+    createDreamRunResult,
     createMemoryEntry,
-    createJobStore,
     logger,
     scope,
     waitFor
@@ -122,8 +122,7 @@ it('resets group permissions and keeps an earlier group omission after later suc
     })
 })
 
-it('queues extraction tasks FIFO and creates jobs only when they run', async () => {
-    const store = createJobStore()
+it('runs post-extraction Dream tasks in FIFO order', async () => {
     const started: string[][] = []
     let release!: () => void
     const first = new Promise<void>((resolve) => {
@@ -131,20 +130,19 @@ it('queues extraction tasks FIFO and creates jobs only when they run', async () 
     })
     const coordinator = new LivingMemoryDreamCoordinator(
         {
-            run: async (_scope, _id, _signal, input) => {
-                assert.equal(input!.mode, 'post-extraction')
-                if (input!.mode !== 'post-extraction') return
-                started.push(input!.memoryIds)
+            run: async (_presetId, _logger, _signal, input) => {
+                assert.ok(input?.mode === 'post-extraction')
+                started.push(input.memoryIds)
                 if (started.length === 1) await first
+                return createDreamRunResult()
             }
         },
-        { ...store, countActiveEntries: async () => 1 },
+        { countActiveEntries: async () => 1 },
         logger
     )
     coordinator.queueAfterExtraction(scope.presetId, ['x'])
     coordinator.queueAfterExtraction(scope.presetId, ['y'])
     await waitFor(() => started.length === 1, 'first post-extraction task')
-    assert.equal(store.jobs.length, 1)
     assert.equal(
         (await coordinator.start(scope.presetId)).reason,
         'preset-locked'
@@ -153,7 +151,6 @@ it('queues extraction tasks FIFO and creates jobs only when they run', async () 
     await waitFor(() => started.length === 2, 'second post-extraction task')
     await coordinator.stop()
     assert.deepEqual(started, [['x'], ['y']])
-    assert.equal(store.jobs.length, 2)
     coordinator.queueAfterExtraction(scope.presetId, ['z'])
-    assert.equal(store.jobs.length, 2)
+    assert.deepEqual(started, [['x'], ['y']])
 })

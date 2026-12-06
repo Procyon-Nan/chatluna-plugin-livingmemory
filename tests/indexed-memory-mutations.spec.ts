@@ -5,8 +5,7 @@ import { createSearchMemoryTool } from '../src/service/memory/tools/search_memor
 import { runTool } from './tool-test-utils.ts'
 import type {
     LivingMemoryPresetExport,
-    MemoryEntryRecord,
-    MemoryJobRecord
+    MemoryEntryRecord
 } from '../src/contracts/memory.ts'
 import type {
     MemoryIndexMutationBatch,
@@ -130,22 +129,7 @@ class MemoryIndexSinkStub implements MemoryIndexMutationSink {
             throw this.reconcileError
         }
         this.reconciledPresets.push(`${targetPresetId}:${reason}`)
-        const now = new Date()
-        const job: MemoryJobRecord = {
-            id: 'index-job',
-            presetId: targetPresetId,
-            conversationId: 'vector-index',
-            kind: 'index',
-            status: 'pending',
-            input: `reconcile: ${reason}`,
-            detail: null,
-            error: null,
-            createdAt: now,
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: now
-        }
-        return job
+        return { id: 'index-job' }
     }
 }
 

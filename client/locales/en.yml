@@ -57,7 +57,7 @@ deletion.deleted: 'Deleted {count} memories'
 deletion.clearPreset: Clear preset data
 deletion.clearWarning: 'Clearing the data in “{preset}” cannot be undone.'
 deletion.typePhrase: Type the following sentence to confirm
-deletion.phrase: 'I confirm clearing all memories, user profiles, persona cards, snapshots and job records for preset {preset}'
+deletion.phrase: 'I confirm clearing all memories, user profiles, persona cards, and snapshots for preset {preset}'
 deletion.confirmClear: Confirm clearing
 deletion.cleared: 'Cleared data for “{preset}”'
 

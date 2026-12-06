@@ -7,10 +7,7 @@ import { formatLogBlock, formatLogScope, type LivingMemoryLogger } from '../../l
 import { renderSnapshotText } from '../../memory/snapshot/snapshot_text.ts'
 import { renderLivingMemoryTranscript } from '../../transcript/transcript_renderer.ts'
 import type { LivingMemoryAgenticRecallExecutor } from './agentic_recall.ts'
-import type {
-    JobRepository,
-    SnapshotRepository
-} from '../../../contracts/workflows.ts'
+import type { SnapshotRepository } from '../../../contracts/workflows.ts'
 import type { ChatHistoryScope, LivingMemoryChatHistory } from '../../chat_history.ts'
 import type {
     LivingMemoryTranscriptMessage,
@@ -24,8 +21,7 @@ type RecallSettings = Pick<RouteSettings, 'recallIntervalMessages' | 'snapshotMa
 type RecallMessageLog = Pick<LivingMemoryChatHistory, 'after'>
 
 type RecallAgenticExecutor = Pick<LivingMemoryAgenticRecallExecutor, 'run'>
-export type RecallWorkflowRepository = Pick<JobRepository, 'createFailedJob'> &
-    Pick<SnapshotRepository, 'upsertSnapshot' | 'getLatestSnapshotByScope'>
+export type RecallWorkflowRepository = Pick<SnapshotRepository, 'upsertSnapshot' | 'getLatestSnapshotByScope'>
 
 interface RecallWindow {
     /** 上次召回的聊天位置；下一次只统计此后的真实聊天条数。 */
@@ -142,57 +138,43 @@ export class LivingMemoryRecallCoordinator {
         sourceId?: string
     ) {
         signal.throwIfAborted()
-        const startedAt = new Date()
-        try {
-            const snapshot =
-                await this.repository.getLatestSnapshotByScope(snapshotScope)
-            const snapshotText = renderSnapshotText(snapshot?.items ?? [])
-            const snapshotLines =
-                snapshotText === '' ? [] : snapshotText.split(/\r?\n/)
-            const updatedSnapshot = await this.agenticRecall.run(
-                settings,
-                sourceId ? { ...scope, conversationId: sourceId } : scope,
-                input,
-                snapshotLines,
-                async (item) => {
-                    signal.throwIfAborted()
-                    await this.repository.upsertSnapshot(
-                        snapshotScope,
-                        JSON.stringify(item.toolCallSummary),
-                        [item]
-                    )
-                },
-                logger,
-                signal
-            )
-            // 模型已返回但取消已到：快照不再更新，也不记失败任务。
-            signal.throwIfAborted()
-            if (updatedSnapshot == null) {
-                logger.summary(
-                    '召回结束',
-                    `${formatLogScope(scope)}; 结果：沿用当前快照`
+        const snapshot =
+            await this.repository.getLatestSnapshotByScope(snapshotScope)
+        const snapshotText = renderSnapshotText(snapshot?.items ?? [])
+        const snapshotLines =
+            snapshotText === '' ? [] : snapshotText.split(/\r?\n/)
+        const updatedSnapshot = await this.agenticRecall.run(
+            settings,
+            sourceId ? { ...scope, conversationId: sourceId } : scope,
+            input,
+            snapshotLines,
+            async (item) => {
+                signal.throwIfAborted()
+                await this.repository.upsertSnapshot(
+                    snapshotScope,
+                    JSON.stringify(item.toolCallSummary),
+                    [item]
                 )
-                return
-            }
-
+            },
+            logger,
+            signal
+        )
+        // 模型已返回但取消已到：快照不再更新。
+        signal.throwIfAborted()
+        if (updatedSnapshot == null) {
             logger.summary(
-                '召回快照已更新',
-                [
-                    `${formatLogScope(scope)}; 命中记忆：${updatedSnapshot.matchedMemories.length} 条`,
-                    formatLogBlock({ title: '召回快照', value: renderSnapshotText([updatedSnapshot]) })
-                ].join('\n')
+                '召回结束',
+                `${formatLogScope(scope)}; 结果：沿用当前快照`
             )
-        } catch (error) {
-            // 取消不是召回失败：不写失败任务。
-            signal.throwIfAborted()
-            await this.repository.createFailedJob(
-                scope,
-                'recall',
-                input,
-                error,
-                startedAt
-            )
-            throw error
+            return
         }
+
+        logger.summary(
+            '召回快照已更新',
+            [
+                `${formatLogScope(scope)}; 命中记忆：${updatedSnapshot.matchedMemories.length} 条`,
+                formatLogBlock({ title: '召回快照', value: renderSnapshotText([updatedSnapshot]) })
+            ].join('\n')
+        )
     }
 }

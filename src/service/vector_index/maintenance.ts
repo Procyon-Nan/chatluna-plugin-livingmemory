@@ -3,7 +3,6 @@ import { resolve } from 'node:path'
 import type { Context } from 'cordis'
 import type {} from '@chatluna/ai-runtime/ops'
 import type {} from '@chatluna/core'
-import type { MemoryJobRecord } from '../../contracts/memory.ts'
 import type { MemoryVectorIndexManifest } from '../../contracts/vector_index.ts'
 import { isModelConfigured } from '../shared/utils.ts'
 import {
@@ -12,14 +11,9 @@ import {
     type VectorIndexEmbeddingContext
 } from './embedding.ts'
 import { LivingMemoryVectorIndexError } from './errors.ts'
-import {
-    LivingMemoryVectorIndexJobRunner,
-    type VectorIndexJobRepository
-} from './job_runner.ts'
 import type { VectorIndexOperationGate } from './operation_gate.ts'
 import {
     reconcileVectorIndexPreset,
-    type VectorIndexReconcileProgress,
     type VectorIndexReconcileRepository
 } from './reconcile.ts'
 import {
@@ -36,8 +30,7 @@ const GLOBAL_INDEX_JOB_PRESET = '*'
 export interface LivingMemoryVectorIndexRepository
     extends
         VectorIndexRebuildRepository,
-        VectorIndexReconcileRepository,
-        VectorIndexJobRepository {
+        VectorIndexReconcileRepository {
     countEntries(): Promise<number>
 }
 
@@ -49,7 +42,6 @@ interface VectorIndexMaintenanceOptions {
     operationGate: VectorIndexOperationGate
     schemaVersion: number
     indexDirectory: string
-    previousDatabaseDirectory: string
     finalizeRebuild: (
         input: {
             rebuildDatabaseDirectory: string
@@ -59,7 +51,6 @@ interface VectorIndexMaintenanceOptions {
         transferCleanupOwnership: () => void
     ) => Promise<VectorIndexInspection>
     shouldStop: () => boolean
-    onBuilding: (jobId: string) => void
     onCurrentJobChanged: (jobId: string | null) => void
     onInspection: (inspection: VectorIndexInspection) => void
     onEmbeddingContext: (context: VectorIndexEmbeddingContext) => void
@@ -67,14 +58,27 @@ interface VectorIndexMaintenanceOptions {
 }
 
 export class LivingMemoryVectorIndexMaintenance {
-    private readonly jobRunner: LivingMemoryVectorIndexJobRunner
+    constructor(private readonly options: VectorIndexMaintenanceOptions) {}
 
-    constructor(private readonly options: VectorIndexMaintenanceOptions) {
-        this.jobRunner = new LivingMemoryVectorIndexJobRunner(
-            options.repository,
-            options.onCurrentJobChanged,
-            options.logger
-        )
+    private async runOperation(
+        label: string,
+        presetId: string,
+        reason: string,
+        operation: (id: string) => Promise<string>,
+        { id = randomUUID(), failureLevel = 'error' }: { id?: string; failureLevel?: 'warn' | 'error' } = {}
+    ) {
+        const logger = this.options.logger.with({ jobId: id, presetId })
+        this.options.onCurrentJobChanged(id)
+        try {
+            logger.summary(label + '开始', `预设：${presetId}; 原因：${reason}`)
+            const detail = await operation(id)
+            logger.summary(label + '完成', `预设：${presetId}; ${detail}`)
+        } catch (error) {
+            logger.summary(label + '失败', `预设：${presetId}; 任务：${id}`, failureLevel, error)
+            if (failureLevel === 'error') throw error
+        } finally {
+            this.options.onCurrentJobChanged(null)
+        }
     }
 
     async initialize(inspection: VectorIndexInspection) {
@@ -96,54 +100,40 @@ export class LivingMemoryVectorIndexMaintenance {
 
     private async maintainDreamAnnIndex() {
         if (this.options.shouldStop()) return
-        try {
-            await this.jobRunner.run(
-                GLOBAL_INDEX_JOB_PRESET,
-                'dream-ann: startup or rebuild',
-                async () => {
-                    const { built } =
-                        await this.options.operationGate.runExclusive(() =>
-                            this.options.worker().buildDreamAnnIndex()
-                        )
-                    return `近邻索引：${built ? '已构建' : '复用已有索引'}`
-                }
-            )
-        } catch (error) {
-            this.options.logger.summary(
-                'Dream 近邻索引维护失败',
-                '操作：维护 Dream 近邻索引',
-                'warn',
-                error
-            )
-        }
+        await this.runOperation(
+            'Dream 近邻索引维护',
+            GLOBAL_INDEX_JOB_PRESET,
+            '启动或重建',
+            async () => {
+                const { built } =
+                    await this.options.operationGate.runExclusive(() =>
+                        this.options.worker().buildDreamAnnIndex()
+                    )
+                return `近邻索引：${built ? '已构建' : '复用已有索引'}`
+            },
+            { failureLevel: 'warn' }
+        )
     }
 
-    createPresetReconcileJob(presetId: string, reason: string) {
-        return this.jobRunner.create(presetId, `reconcile: ${reason}`)
-    }
-
-    async runPresetReconcileJob(job: MemoryJobRecord, reason: string) {
-        const input = `reconcile: ${reason}`
-        await this.jobRunner.runCreated(job, input, async () => {
+    async reconcilePreset(presetId: string, id: string, reason: string) {
+        await this.runOperation('索引对账', presetId, reason, async () => {
             const { embeddings, dimension } =
                 await this.createEmbeddingContext()
             const indexedCount = await this.options.operationGate.runExclusive(
                 () =>
                     reconcileVectorIndexPreset({
-                        presetId: job.presetId,
+                        presetId,
                         repository: this.options.repository,
                         worker: this.options.worker(),
                         embeddings,
-                            dimension,
-                        shouldStop: this.options.shouldStop,
-                        onProgress: (progress) =>
-                            this.reportReconcileProgress(job, progress)
+                        dimension,
+                        shouldStop: this.options.shouldStop
                     })
             )
             const inspection = await this.options.worker().inspect()
             this.options.onInspection(inspection)
             return `处理记忆：${indexedCount} 条`
-        })
+        }, { id })
     }
 
     private async createEmbeddings(): Promise<EmbeddingsLike> {
@@ -252,11 +242,11 @@ export class LivingMemoryVectorIndexMaintenance {
             schemaVersion,
             operationGate
         } = this.options
-        await this.jobRunner.run(
+        await this.runOperation(
+            '索引重建',
             GLOBAL_INDEX_JOB_PRESET,
-            `rebuild: ${reason}`,
-            async (job) => {
-                this.options.onBuilding(job.id)
+            reason,
+            async (id) => {
                 const manifest: MemoryVectorIndexManifest = {
                     schemaVersion,
                     embeddingModelId: config.embeddingModel,
@@ -270,7 +260,7 @@ export class LivingMemoryVectorIndexMaintenance {
                 }
                 const rebuildDatabaseDirectory = resolve(
                     indexDirectory,
-                    `vector-index.rebuild-${job.id}.pglite`
+                    `vector-index.rebuild-${id}.pglite`
                 )
                 const inspection = await rebuildVectorIndex({
                     repository,
@@ -281,11 +271,7 @@ export class LivingMemoryVectorIndexMaintenance {
                     rebuildDatabaseDirectory,
                     shouldStop: this.options.shouldStop,
                     onProgress: async (progress) => {
-                        const detail = `已处理 ${progress.completed}/${progress.total} 条记忆（预设：${job.presetId}）`
-                        await repository.updateJob(job.id, {
-                            detail: `索引重建：${detail}`,
-                            updatedAt: new Date()
-                        })
+                        const detail = `已处理 ${progress.completed}/${progress.total} 条记忆`
                         this.options.logger.diagnosticSummary(() => ({
                             event: '索引重建进度',
                             detail: `${detail}; 本批耗时：${(progress.batchDuration / 1000).toFixed(3)} 秒; 总耗时：${(progress.totalDuration / 1000).toFixed(3)} 秒`
@@ -293,11 +279,7 @@ export class LivingMemoryVectorIndexMaintenance {
                     },
                     finalize: (transferCleanupOwnership) =>
                         operationGate.runExclusive(async () => {
-                            await this.reconcileAllPresets(
-                                embeddings,
-                                dimension,
-                                job
-                            )
+                            await this.reconcileAllPresets(embeddings, dimension)
                             const expectedCount =
                                 await repository.countEntries()
                             return this.options.finalizeRebuild(
@@ -320,13 +302,13 @@ export class LivingMemoryVectorIndexMaintenance {
         embeddings: EmbeddingsLike,
         dimension: number
     ) {
-        await this.jobRunner.run(
+        await this.runOperation(
+            '索引对账',
             GLOBAL_INDEX_JOB_PRESET,
-            'reconcile: startup',
-            async (job) => {
-                this.options.onBuilding(job.id)
+            '启动',
+            async () => {
                 await this.options.operationGate.runExclusive(() =>
-                    this.reconcileAllPresets(embeddings, dimension, job)
+                    this.reconcileAllPresets(embeddings, dimension)
                 )
                 const inspection = await this.options.worker().inspect()
                 this.options.onInspection(inspection)
@@ -337,8 +319,7 @@ export class LivingMemoryVectorIndexMaintenance {
 
     private async reconcileAllPresets(
         embeddings: EmbeddingsLike,
-        dimension: number,
-        job: MemoryJobRecord
+        dimension: number
     ) {
         const { repository } = this.options
         const inspection = await this.options.worker().inspect()
@@ -360,20 +341,8 @@ export class LivingMemoryVectorIndexMaintenance {
                 worker: this.options.worker(),
                 embeddings,
                 dimension,
-                shouldStop: this.options.shouldStop,
-                onProgress: (progress) =>
-                    this.reportReconcileProgress(job, progress)
+                shouldStop: this.options.shouldStop
             })
         }
-    }
-
-    private async reportReconcileProgress(
-        job: MemoryJobRecord,
-        progress: VectorIndexReconcileProgress
-    ) {
-        await this.options.repository.updateJob(job.id, {
-            detail: `索引对账：已处理 ${progress.completed}/${progress.total} 条记忆（预设：${progress.presetId}）`,
-            updatedAt: new Date()
-        })
     }
 }

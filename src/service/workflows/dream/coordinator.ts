@@ -1,38 +1,31 @@
+import { randomUUID } from 'node:crypto'
 import { PresetTasks } from '../preset_tasks.ts'
-import type { LivingMemoryDreamJobRunner } from './job_runner.ts'
+import type { LivingMemoryDreamService } from './service.ts'
 import type { LivingMemoryLogger } from '../../logging/logger.ts'
-import type {
-    DreamTriggerResult,
-    JobRepository
-} from '../../../contracts/workflows.ts'
-import type { MemoryScope } from '../../../contracts/memory.ts'
+import type { DreamTriggerResult } from '../../../contracts/workflows.ts'
 import { SerialTaskQueue } from '../../shared/serial_task_queue.ts'
 import type { DreamRunInput } from './types.ts'
 
 const DREAM_MIN_ACTIVE_MEMORY_COUNT = 30
 
-export type DreamCoordinatorRepository = Pick<
-    JobRepository,
-    'createJob' | 'markStaleRunningJobsAsFailed'
-> & {
+interface DreamCoordinatorRepository {
     countActiveEntries(presetId: string): Promise<number>
 }
 
 export class LivingMemoryDreamCoordinator {
     readonly tasks = new PresetTasks()
     private readonly queue = new SerialTaskQueue()
-    private readonly pendingByPreset = new Map<string, number>()
     private readonly runningJobs = new Map<string, string>()
 
     constructor(
-        private readonly jobRunner: Pick<LivingMemoryDreamJobRunner, 'run'>,
+        private readonly dream: Pick<LivingMemoryDreamService, 'run'>,
         private readonly repository: DreamCoordinatorRepository,
         private readonly logger: LivingMemoryLogger
     ) {}
 
     start(presetId: string): Promise<DreamTriggerResult> {
         this.tasks.assertAvailable(presetId)
-        if (this.pendingByPreset.has(presetId)) {
+        if (this.queue.has(presetId)) {
             return Promise.resolve({
                 success: true,
                 started: false,
@@ -69,27 +62,14 @@ export class LivingMemoryDreamCoordinator {
 
     queueAfterExtraction(presetId: string, memoryIds: string[]) {
         if (this.tasks.blocked(presetId)) return
-        void this.enqueue(presetId, async signal => {
-            await this.runJob(presetId, { mode: 'post-extraction', memoryIds }, signal)
-        })
+        void this.enqueue(presetId, signal =>
+            this.runJob(presetId, { mode: 'post-extraction', memoryIds }, signal)
+        )
     }
 
     private enqueue(presetId: string, run: (signal: AbortSignal) => Promise<void>) {
-        this.pendingByPreset.set(
-            presetId,
-            (this.pendingByPreset.get(presetId) ?? 0) + 1
-        )
         return this.tasks.run(presetId, signal => this.queue
-            .run(presetId, async () => {
-                try {
-                    await run(signal)
-                } finally {
-                    // 预设锁覆盖整个运行，任务结算后才允许下一次启动。
-                    const remaining = this.pendingByPreset.get(presetId)! - 1
-                    if (remaining === 0) this.pendingByPreset.delete(presetId)
-                    else this.pendingByPreset.set(presetId, remaining)
-                }
-            })
+            .run(presetId, () => run(signal))
             .catch((error) => {
                 this.logger.summary(
                     'Dream 任务执行失败',
@@ -107,31 +87,41 @@ export class LivingMemoryDreamCoordinator {
         onStarted?: () => void
     ) {
         signal.throwIfAborted()
-        const recovered = await this.repository.markStaleRunningJobsAsFailed(
-            { presetId, kind: 'dream' },
-            '上次 Dream 任务未完成。'
-        )
-        if (recovered.length > 0) {
-            this.logger.diagnosticSummary(() => ({
-                event: 'Dream 中断任务状态恢复完成',
-                detail: `预设：${presetId}; 标记失败：${recovered.length} 个任务`
-            }))
-        }
-        signal.throwIfAborted()
-        const trigger = input.mode === 'full' ? 'manual' : 'post-extraction'
-        const scope: MemoryScope = {
-            conversationId: `dream:${trigger}:${presetId}`,
-            presetId
-        }
-        const job = await this.repository.createJob(
-            scope,
-            'dream',
-            `${trigger}:${presetId}`
-        )
-        this.runningJobs.set(presetId, job.id)
+        const jobId = randomUUID()
+        this.runningJobs.set(presetId, jobId)
         onStarted?.()
+        const logger = this.logger.with({
+            jobId,
+            presetId
+        })
         try {
-            await this.jobRunner.run(scope, job.id, signal, input)
+            logger.summary(
+                'Dream 开始',
+                `预设：${presetId}; 模式：${input.mode === 'full' ? 'Dream 流程' : '提取后整理'}`
+            )
+            const result = await this.dream.run(presetId, logger, signal, input)
+            const outcomes = {
+                completed: { event: 'Dream 完成', level: 'info' },
+                partial: { event: 'Dream 部分完成', level: 'warn' },
+                failed: { event: 'Dream 失败', level: 'error' }
+            } as const
+            const outcome = outcomes[result.status]
+            const lines = [
+                `预设：${presetId}`,
+                input.mode === 'full'
+                    ? `处理记忆：${result.processedCount}/${result.entryCount} 条; 批次：${result.batchCount} 批; 跳过：${result.skipped} 批`
+                    : `新记忆：${input.memoryIds.length} 条; 处理项次：${result.processedCount}/${result.entryCount}; 分组：${result.batchCount} 组; 未整理种子：${result.untouchedSeedIds.length} 条; 跳过：${result.skipped} 组`,
+                `操作统计：检查 ${result.kept} 条; 合并 ${result.merged} 次; 拆分 ${result.split} 次; 更新 ${result.updated} 条; 归档 ${result.archived} 条（含合并、拆分来源）`
+            ]
+            if (result.error) lines.push(`原因：${result.error}`)
+            logger.summary(outcome.event, lines, outcome.level)
+        } catch (error) {
+            logger.summary(
+                'Dream 失败',
+                `预设：${presetId}; 任务：${jobId}`,
+                'error',
+                error
+            )
         } finally {
             this.runningJobs.delete(presetId)
         }

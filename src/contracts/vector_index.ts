@@ -2,7 +2,6 @@ import type {
     MemoryEntryRecord,
     MemoryEntryStatus,
     MemoryEntryType,
-    MemoryJobRecord,
     MemorySearchStatus
 } from './memory.ts'
 
@@ -159,5 +158,5 @@ export interface MemoryIndexMutationSink {
     assertPresetReady(presetId: string): void
     applyMutation(batch: MemoryIndexMutationBatch): Promise<void>
     clearPreset(presetId: string): Promise<void>
-    reconcilePreset(presetId: string, reason: string): Promise<MemoryJobRecord>
+    reconcilePreset(presetId: string, reason: string): Promise<{ id: string }>
 }

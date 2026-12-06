@@ -2,15 +2,12 @@ import type { ChatOptions } from '@chatluna/ai-runtime/ops'
 import assert from 'node:assert/strict'
 import { CallId, ModelId, ProviderId } from '@chatluna/symbol'
 import type { ChatBlock, ChatToolCallBlock } from '@chatluna/ai'
-import type { JobRepository } from '../src/contracts/workflows.ts'
 import type {
     AgenticMemorySnapshotItem,
     MemoryEntryRecord,
-    MemoryJobRecord,
     MemoryScope
 } from '../src/contracts/memory.ts'
 import type { DreamRunResult } from '../src/service/workflows/dream/types.ts'
-import { formatErrorDetails } from '../src/service/shared/utils.ts'
 import { LivingMemoryLogger } from '../src/service/logging/logger.ts'
 
 export const logger = new LivingMemoryLogger(
@@ -71,86 +68,6 @@ export const createCapturedLogger = (debugEnabled = true) => {
 export const scope: MemoryScope = {
     conversationId: 'conversation-1',
     presetId: 'preset-1'
-}
-
-export const createJobStore = () => {
-    const jobs: MemoryJobRecord[] = []
-
-    const createJob: JobRepository['createJob'] = async (
-        jobScope,
-        kind,
-        input
-    ) => {
-        const now = new Date()
-        const job: MemoryJobRecord = {
-            id: `job-${jobs.length + 1}`,
-            presetId: jobScope.presetId,
-            conversationId: jobScope.conversationId,
-            kind,
-            status: 'pending',
-            input,
-            detail: null,
-            error: null,
-            createdAt: now,
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: now
-        }
-        jobs.push(job)
-        return job
-    }
-
-    const createFailedJob: JobRepository['createFailedJob'] = async (
-        jobScope,
-        kind,
-        input,
-        error,
-        startedAt
-    ) => {
-        const finishedAt = new Date()
-        const job: MemoryJobRecord = {
-            id: `job-${jobs.length + 1}`,
-            presetId: jobScope.presetId,
-            conversationId: jobScope.conversationId,
-            kind,
-            status: 'failed',
-            input,
-            detail: null,
-            error: formatErrorDetails(error),
-            createdAt: startedAt,
-            startedAt,
-            finishedAt,
-            updatedAt: finishedAt
-        }
-        jobs.push(job)
-        return job
-    }
-
-    const listJobsByPreset: JobRepository['listJobsByPreset'] = async (
-        presetId
-    ) => jobs.filter((job) => job.presetId === presetId)
-    const updateJob: JobRepository['updateJob'] = async (id, patch) => {
-        const job = jobs.find((item) => item.id === id)
-        if (job == null) {
-            throw new Error(`missing test job: ${id}`)
-        }
-        Object.assign(job, patch)
-    }
-
-    const watchJobs: JobRepository['watchJobs'] = () => () => {}
-
-    const markStaleRunningJobsAsFailed: JobRepository['markStaleRunningJobsAsFailed'] =
-        async () => []
-
-    return {
-        jobs,
-        createJob,
-        createFailedJob,
-        updateJob,
-        listJobsByPreset,
-        watchJobs,
-        markStaleRunningJobsAsFailed
-    }
 }
 
 export const createMemoryEntry = (
@@ -228,6 +145,5 @@ export const createDreamRunResult = (): DreamRunResult => ({
     split: 0,
     updated: 0,
     archived: 0,
-    skipped: 0,
-    detail: 'no changes'
+    skipped: 0
 })

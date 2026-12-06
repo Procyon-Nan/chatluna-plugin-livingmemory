@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import { dropLegacyJobTable } from '../src/service/persistence/tables.ts'
 import assert from 'node:assert/strict'
 import type { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
@@ -19,7 +21,6 @@ const createPresetData = async (
         [`${presetId}-speaker`]
     )
     await repository.upsertSnapshot(scope, `${presetId} query`, [])
-    await repository.createJob(scope, 'dream', `${presetId} input`)
     await repository.upsertPresetSpeaker({
         presetId,
         speakerKey: `${presetId}-speaker`,
@@ -33,15 +34,32 @@ const createPresetData = async (
     })
 }
 
+it('drops only the legacy job table on upgrade and safely repeats on startup', async () => {
+    await withLivingMemoryRepository(async (ctx, repository) => {
+        const driver = ctx.database.select('living_memory_entry').driver
+        assert.ok('db' in driver && driver.db instanceof DatabaseSync)
+        const db = driver.db
+        const table = db.prepare("SELECT name FROM sqlite_schema WHERE name = 'living_memory_job'")
+        assert.equal(table.get(), undefined)
+        await dropLegacyJobTable(ctx)
+
+        await createPresetData(repository, 'upgrade')
+        const before = await repository.exportPresetData('upgrade')
+        db.exec("CREATE TABLE living_memory_job (id TEXT PRIMARY KEY); INSERT INTO living_memory_job VALUES ('old')")
+        await dropLegacyJobTable(ctx)
+        assert.equal(table.get(), undefined)
+        await dropLegacyJobTable(ctx)
+        const after = await repository.exportPresetData('upgrade')
+        assert.deepEqual(after.entries, before.entries)
+        assert.deepEqual(after.userProfiles, before.userProfiles)
+        assert.equal((await repository.listSnapshotsByPreset('upgrade')).length, 1)
+    })
+})
+
 it('lists stored presets and clears only the selected preset', async () => {
     await withLivingMemoryRepository(async (ctx, repository) => {
         await createPresetData(repository, 'preset-clear')
         await createPresetData(repository, 'preset-keep')
-        await repository.createJob(
-            { conversationId: 'vector-index', presetId: '*' },
-            'index',
-            'rebuild'
-        )
 
         assert.deepEqual((await repository.listDistinctPresetIds()).sort(), [
             'preset-clear',
@@ -58,9 +76,6 @@ it('lists stored presets and clears only the selected preset', async () => {
                 presetId: 'preset-clear'
             }),
             ctx.database.get('living_memory_snapshot', {
-                presetId: 'preset-clear'
-            }),
-            ctx.database.get('living_memory_job', {
                 presetId: 'preset-clear'
             }),
             ctx.database.get('living_memory_user_profile', {
@@ -80,9 +95,6 @@ it('lists stored presets and clears only the selected preset', async () => {
                 presetId: 'preset-keep'
             }),
             ctx.database.get('living_memory_snapshot', {
-                presetId: 'preset-keep'
-            }),
-            ctx.database.get('living_memory_job', {
                 presetId: 'preset-keep'
             }),
             ctx.database.get('living_memory_user_profile', {

@@ -323,8 +323,7 @@ it('reconciles additions, metadata updates, content changes, and orphans', async
             worker: client,
             embeddings: createEmbeddings(3, calls),
             dimension: 3,
-            shouldStop: () => false,
-            onProgress: async () => {}
+            shouldStop: () => false
         })
 
         assert.deepEqual(calls, [
@@ -377,8 +376,7 @@ it('marks a preset dirty when reconcile embedding fails', async () => {
                     () => new Error('injected reconcile failure')
                 ),
                 dimension: 3,
-                shouldStop: () => false,
-                onProgress: async () => {}
+                shouldStop: () => false
             }),
             /vector index reconcile failed/u
         )

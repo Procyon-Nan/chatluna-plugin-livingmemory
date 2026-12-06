@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { resolveChatlunaDataDir } from '@chatluna/utils'
 import { resolve } from 'node:path'
 import type { Context } from 'cordis'
@@ -60,7 +61,7 @@ export class LivingMemoryVectorIndexService
         this.operationGate
     )
 
-    private readonly status = new VectorIndexStatusStore()
+    private readonly status: VectorIndexStatusStore
 
     private readonly databaseDirectory: string
     private readonly previousDatabaseDirectory: string
@@ -82,6 +83,7 @@ export class LivingMemoryVectorIndexService
         private readonly logger: LivingMemoryLogger,
         options: VectorIndexServiceOptions = {}
     ) {
+        this.status = new VectorIndexStatusStore(() => ctx.emit('livingmemory/index-change'))
         const schemaVersion =
             options.schemaVersion ?? VECTOR_INDEX_SCHEMA_VERSION
         this.workerFactory = options.workerFactory ?? createDefaultWorker
@@ -110,12 +112,10 @@ export class LivingMemoryVectorIndexService
             operationGate: this.operationGate,
             schemaVersion,
             indexDirectory,
-            previousDatabaseDirectory: this.previousDatabaseDirectory,
             finalizeRebuild: (input, transferCleanupOwnership) =>
                 this.finalizeRebuild(input, transferCleanupOwnership),
             worker: () => this.requireWorker(),
             shouldStop: () => this.operationGate.stopping,
-            onBuilding: (jobId) => this.markBuilding(jobId),
             onCurrentJobChanged: (jobId) => this.status.setCurrentJob(jobId),
             onInspection: (inspection) =>
                 this.status.applyInspection(inspection),
@@ -386,22 +386,19 @@ export class LivingMemoryVectorIndexService
         return this.operationGate.run(async () => {
             const expectedCount =
                 await this.repository.countEntriesByPreset(presetId)
-            const job = await this.maintenance.createPresetReconcileJob(
-                presetId,
-                reason
-            )
-            this.markPresetBuilding(presetId, job.id, expectedCount)
+            const id = randomUUID()
+            this.status.markPresetBuilding(presetId, id, expectedCount)
             void this.queueMaintenance(async () => {
                 try {
-                    await this.maintenance.runPresetReconcileJob(job, reason)
+                    await this.maintenance.reconcilePreset(presetId, id, reason)
                     this.clearUnavailableIfHealthy()
                 } catch (error) {
                     await this.handleMaintenanceFailure(error)
                 } finally {
-                    this.status.clearPresetBuilding(presetId)
+                    this.status.clearPresetBuilding(presetId, id)
                 }
             })
-            return job
+            return { id }
         })
     }
 
@@ -426,7 +423,6 @@ export class LivingMemoryVectorIndexService
 
     startRebuild(reason: string) {
         this.operationGate.assertAccepting()
-        this.status.setCurrentJob(null)
         this.status.markStarting()
         void this.rebuild(reason)
     }
@@ -651,18 +647,6 @@ export class LivingMemoryVectorIndexService
                 error
             )
         }
-    }
-
-    private markBuilding(jobId: string) {
-        this.status.markBuilding(jobId)
-    }
-
-    private markPresetBuilding(
-        presetId: string,
-        jobId: string,
-        expectedCount: number
-    ) {
-        this.status.markPresetBuilding(presetId, jobId, expectedCount)
     }
 
     private async awaitPresetReadBarrier(presetId: string) {

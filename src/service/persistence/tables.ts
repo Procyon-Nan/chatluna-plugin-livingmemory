@@ -1,8 +1,25 @@
+import { DatabaseSync } from 'node:sqlite'
 import type { Context } from 'cordis'
 import type {} from '@cordisjs/plugin-database'
 
 export const name = 'chatluna-livingmemory-database'
 export const inject = ['model', 'database']
+
+// 旧表已从模型移除，通过记忆表定位同一个主库驱动。
+export async function dropLegacyJobTable(ctx: Context) {
+  const driver = ctx.database.select('living_memory_entry').driver
+  if ('db' in driver && driver.db instanceof DatabaseSync) {
+    driver.db.exec('DROP TABLE IF EXISTS living_memory_job')
+    return
+  }
+  try {
+    await driver.drop('living_memory_job')
+  } catch (error) {
+    if (error instanceof Error && 'code' in error &&
+      (error.code === '42P01' || error.code === 'ER_BAD_TABLE_ERROR')) return
+    throw error
+  }
+}
 
 export function defineLivingMemoryTables(ctx: Context) {
   ctx.model.extend(
@@ -100,28 +117,6 @@ export function defineLivingMemoryTables(ctx: Context) {
   )
 
   ctx.model.extend(
-    'living_memory_job',
-    {
-      id: 'string(64)',
-      presetId: 'string(255)',
-      conversationId: 'string(255)',
-      kind: 'string(16)',
-      status: 'string(16)',
-      input: 'text',
-      detail: 'text',
-      error: 'text',
-      createdAt: 'timestamp',
-      startedAt: 'timestamp',
-      finishedAt: 'timestamp',
-      updatedAt: 'timestamp'
-    },
-    {
-      autoInc: false,
-      primary: 'id'
-    }
-  )
-
-  ctx.model.extend(
     'living_memory_user_profile',
     {
       id: 'string(64)',
@@ -213,7 +208,6 @@ declare module '@cordisjs/plugin-database' {
     living_memory_entry: import('../../contracts/memory.ts').MemoryEntryRecord & { sourceLabel: string | null }
     living_memory_snapshot: import('../../contracts/memory.ts').MemorySnapshotRecord
     living_memory_entry_speaker: import('./types.ts').LivingMemoryEntrySpeakerRecord
-    living_memory_job: import('../../contracts/memory.ts').MemoryJobRecord
     living_memory_user_profile: import('../../contracts/memory.ts').UserProfileRecord
     living_memory_preset_speaker: import('./types.ts').PresetSpeakerTableRecord
     living_memory_preset_persona: import('../../contracts/memory.ts').PresetPersonaRecord

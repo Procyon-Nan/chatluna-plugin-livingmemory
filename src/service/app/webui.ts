@@ -54,7 +54,6 @@ interface LivingMemoryWebUI {
  * 转给管理服务。
  */
 export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
-    ctx.effect(() => ui.repository.watchJobs(() => ctx.emit('livingmemory/job-change')))
     const refreshOn = ['livingmemory/change'] as const
 
     const entryFilters = {
@@ -161,7 +160,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
             presets: await ui.admin.listPresetIds(),
             nativeMemoryActive: ctx.get('memory') !== undefined
         }),
-        refreshOn: ['livingmemory/job-change', ...refreshOn]
+        refreshOn: ['livingmemory/index-change', ...refreshOn]
     })
 
     ctx.on('internal/service', name => {

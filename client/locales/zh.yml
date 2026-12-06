@@ -96,7 +96,7 @@ deletion.deleted: 已删除 {count} 条记忆
 deletion.clearPreset: 清空预设数据
 deletion.clearWarning: 预设「{preset}」的数据清空后无法恢复。
 deletion.typePhrase: 输入以下完整语句以确认清空
-deletion.phrase: 我确认清空预设 {preset} 的全部记忆、用户画像、人设卡片、快照和任务记录
+deletion.phrase: 我确认清空预设 {preset} 的全部记忆、用户画像、人设卡片和快照
 deletion.confirmClear: 确认清空
 deletion.cleared: 已清空预设「{preset}」的数据
 

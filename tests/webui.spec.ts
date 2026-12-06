@@ -144,6 +144,7 @@ it('lists every preset once in the status snapshot', async () => {
             presets: string[]
         }
         assert.deepEqual(status.presets, ['preset-1'])
+        assert.ok(ui.refresh.get('livingmemory.status')?.includes('livingmemory/index-change'))
     })
 })
 
@@ -418,15 +419,6 @@ it('overwrites a profile with the edited text', async () => {
         assert.equal(updated?.content, '新内容')
     })
 })
-it('refreshes index status when a background job changes', async () => {
-    await withWebUI(async (_ctx, repository, ui) => {
-        const job = await repository.createJob({ presetId: 'preset-1', conversationId: 'c' }, 'dream', 'manual')
-        await repository.updateJob(job.id, { status: 'partial' })
-        assert.deepEqual(ui.events, ['livingmemory/job-change', 'livingmemory/job-change'])
-        assert.ok(ui.refresh.get('livingmemory.status')?.includes(ui.events[1]!))
-    })
-})
-
 it('resolves source names for the management list and tools without exporting stored labels', async () => {
     await withWebUI(async (ctx, repository, ui) => {
         await ctx.plugin(Routing)

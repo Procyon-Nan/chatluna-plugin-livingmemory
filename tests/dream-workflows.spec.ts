@@ -4,15 +4,12 @@ import type { ChatBlock, ChatSpecMessage, ChatToolCallBlock } from '@chatluna/me
 import type { DreamRunResult } from '../src/service/workflows/dream/types.ts'
 import { LivingMemoryDreamService } from '../src/service/workflows/dream/service.ts'
 import { LivingMemoryDreamCoordinator } from '../src/service/workflows/dream/coordinator.ts'
-import { LivingMemoryDreamJobRunner } from '../src/service/workflows/dream/job_runner.ts'
-import { LivingMemoryJobTracker } from '../src/service/workflows/job_tracker.ts'
 import { LivingMemoryMutationService } from '../src/service/app/mutation_service.ts'
 import { bisectDreamMemories } from '../src/service/workflows/dream/semantic/bisect.ts'
 import { createMemoryContentHash } from '../src/service/vector_index/hashes.ts'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 import {
     createDreamRunResult,
-    createJobStore,
     logger,
     scope,
     waitFor
@@ -217,9 +214,7 @@ it('keeps successful operations and proceeds past an ineffective batch as partia
     assert.equal(result.processedCount, 1)
     assert.equal(result.unprocessedMemoryIds.length, 30)
     assert.equal(result.skippedBatches.length, 2)
-    assert.match(result.detail, /连续 3 轮/)
-    assert.match(result.detail, /已处理 1\/31 条记忆，共 2 个批次/)
-    assert.ok(result.detail.includes(`未处理的记忆 ID：${result.unprocessedMemoryIds.join('、')}`))
+    assert.match(result.skippedBatches[0].reason, /连续 3 轮/)
 })
 
 it('retains completed operations and missing IDs when the session fatally fails', async () => {
@@ -235,7 +230,7 @@ it('retains completed operations and missing IDs when the session fatally fails'
     assert.equal(result.status, 'failed')
     assert.equal(result.processedCount, 1)
     assert.equal(result.unprocessedMemoryIds.length, 30)
-    assert.match(result.detail, /session aborted/)
+    assert.match(result.error ?? '', /session aborted/)
 })
 
 it('reports missing model configuration as failed with the entire target set', async () => {
@@ -247,34 +242,9 @@ it('reports missing model configuration as failed with the entire target set', a
     assert.equal(rounds, 0)
 })
 
-for (const status of ['completed', 'partial', 'failed'] as const) {
-    it(`persists ${status} outcome and successful-operation details`, async () => {
-        const store = createJobStore()
-        const job = await store.createJob(scope, 'dream', '')
-        const runner = new LivingMemoryDreamJobRunner(
-            {
-                run: async () => ({
-                    ...createDreamRunResult(),
-                    status,
-                    processedCount: 1,
-                    detail: 'checked 1; unprocessed: memory-2'
-                })
-            },
-            new LivingMemoryJobTracker(store),
-            logger
-        )
-        await runner.run(scope, job.id)
-        assert.equal(job.status, status)
-        assert.match(job.detail!, /checked 1/)
-        assert.ok(job.finishedAt)
-    })
-}
-
-it('serializes starts, recovers stale jobs and aborts and drains running jobs on stop', async () => {
-    const store = createJobStore()
+it('serializes starts and aborts and drains running jobs on stop', async () => {
     let calls = 0
-    let recoveries = 0
-    const runner = new LivingMemoryDreamJobRunner(
+    const coordinator = new LivingMemoryDreamCoordinator(
         {
             run: async (_preset, _logger, signal) => {
                 calls++
@@ -287,19 +257,7 @@ it('serializes starts, recovers stale jobs and aborts and drains running jobs on
                 return createDreamRunResult()
             }
         },
-        new LivingMemoryJobTracker(store),
-        logger
-    )
-    const coordinator = new LivingMemoryDreamCoordinator(
-        runner,
-        {
-            ...store,
-            countActiveEntries: async () => 30,
-            markStaleRunningJobsAsFailed: async () => {
-                recoveries++
-                return []
-            }
-        },
+        { countActiveEntries: async () => 30 },
         logger
     )
     const [first, second] = await Promise.all([
@@ -309,49 +267,16 @@ it('serializes starts, recovers stale jobs and aborts and drains running jobs on
     assert.equal(first.started, true)
     assert.equal(second.reason, 'preset-locked')
     await waitFor(() => calls === 1, 'running dream')
-    assert.equal(recoveries, 1)
+    assert.ok((await coordinator.start(scope.presetId)).runningJobId)
     await coordinator.stop()
-    assert.equal(store.jobs[0].status, 'failed')
     assert.throws(() => coordinator.start(scope.presetId), /正在停止/)
 })
 
-it('records a dream interrupted by coordinator stop as failed', async () => {
-    const store = createJobStore()
-    const runner = new LivingMemoryDreamJobRunner(
-        {
-            run: async (_preset, _logger, signal) => {
-                await new Promise<void>((resolve) =>
-                    signal!.addEventListener('abort', () => resolve(), {
-                        once: true
-                    })
-                )
-                signal!.throwIfAborted()
-                return createDreamRunResult()
-            }
-        },
-        new LivingMemoryJobTracker(store),
-        logger
-    )
-    const coordinator = new LivingMemoryDreamCoordinator(
-        runner,
-        { ...store, countActiveEntries: async () => 30 },
-        logger
-    )
-    await coordinator.start(scope.presetId)
-    await waitFor(() => store.jobs[0]?.status === 'running', 'running dream')
-
-    await coordinator.stop()
-    assert.equal(store.jobs[0].status, 'failed')
-    assert.match(store.jobs[0].error ?? '', /Dream 服务正在停止/u)
-})
-
 it('does not start below 30 active memories and releases the starting lock after skipping', async () => {
-    const store = createJobStore()
     let count = 29
     const coordinator = new LivingMemoryDreamCoordinator(
-        { run: async () => {} },
+        { run: async () => createDreamRunResult() },
         {
-            ...store,
             countActiveEntries: async () => count
         },
         logger
@@ -360,7 +285,6 @@ it('does not start below 30 active memories and releases the starting lock after
         (await coordinator.start(scope.presetId)).reason,
         'insufficient-memories'
     )
-    assert.equal(store.jobs.length, 0)
     count = 30
     assert.equal((await coordinator.start(scope.presetId)).started, true)
     await coordinator.stop()

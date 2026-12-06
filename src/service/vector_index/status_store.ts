@@ -8,6 +8,7 @@ import { LivingMemoryVectorIndexError } from './errors.ts'
 import type { VectorIndexInspection } from './worker_protocol.ts'
 
 interface VectorIndexBuildingPreset {
+    jobId: string
     expectedCount: number
     updatedAt: number
 }
@@ -44,6 +45,8 @@ export class VectorIndexStatusStore {
         currentJobId: null
     }
 
+    constructor(private readonly onChange: () => void = () => {}) {}
+
     reset() {
         this.manifest = null
         this.presets.clear()
@@ -52,6 +55,7 @@ export class VectorIndexStatusStore {
         this.overlay.unavailableMessage = null
         this.overlay.runtimeError = null
         this.overlay.currentJobId = null
+        this.onChange()
     }
 
     snapshot(): MemoryVectorIndexStatus {
@@ -100,31 +104,33 @@ export class VectorIndexStatusStore {
 
     setCurrentJob(jobId: string | null) {
         this.overlay.currentJobId = jobId
+        this.onChange()
     }
 
     markStarting() {
         this.overlay.maintenanceDepth += 1
         this.overlay.runtimeError = null
+        this.onChange()
     }
 
     endMaintenance() {
         this.overlay.maintenanceDepth -= 1
-    }
-
-    markBuilding(jobId: string) {
-        this.overlay.currentJobId = jobId
+        this.onChange()
     }
 
     markPresetBuilding(presetId: string, jobId: string, expectedCount: number) {
         this.overlay.buildingPresets.set(presetId, {
+            jobId,
             expectedCount,
             updatedAt: Date.now()
         })
-        this.overlay.currentJobId = jobId
+        this.onChange()
     }
 
-    clearPresetBuilding(presetId: string) {
+    clearPresetBuilding(presetId: string, jobId: string) {
+        if (this.overlay.buildingPresets.get(presetId)?.jobId !== jobId) return
         this.overlay.buildingPresets.delete(presetId)
+        this.onChange()
     }
 
     applyInspection(inspection: VectorIndexInspection) {
@@ -133,18 +139,22 @@ export class VectorIndexStatusStore {
         for (const preset of inspection.presets) {
             this.presets.set(preset.presetId, { ...preset })
         }
+        this.onChange()
     }
 
     markUnavailable(message: string) {
         this.overlay.unavailableMessage = message
+        this.onChange()
     }
 
     clearUnavailable() {
         this.overlay.unavailableMessage = null
+        this.onChange()
     }
 
     markRuntimeError(message: string) {
         this.overlay.runtimeError = message
+        this.onChange()
     }
 
     getPresetIndexedCount(presetId: string) {

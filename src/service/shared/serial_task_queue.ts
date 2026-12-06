@@ -17,6 +17,10 @@ export class SerialTaskQueue {
         return operation
     }
 
+    has(key: string) {
+        return this.tails.has(key)
+    }
+
     wait(key: string) {
         return this.tails.get(key) ?? Promise.resolve()
     }

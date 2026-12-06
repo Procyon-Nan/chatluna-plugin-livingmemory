@@ -28,5 +28,4 @@ export interface DreamRunResult extends DreamOperationStats {
     unprocessedMemoryIds: string[]
     skippedBatches: { batchId: string; memoryIds: string[]; reason: string }[]
     error?: string | undefined
-    detail: string
 }

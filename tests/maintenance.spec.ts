@@ -39,32 +39,6 @@ const maintenanceOf = (
     }
 }
 
-it('recovers job rows left running by an interrupted process', async () => {
-    await withLivingMemoryRepository(async (ctx, repository) => {
-        await repository.createJob(
-            { conversationId: 'conversation-1', presetId: 'preset-1' },
-            'recall',
-            'query'
-        )
-        const { maintenance, info } = maintenanceOf(ctx, repository)
-
-        await maintenance.recoverInterruptedJobs()
-
-        const [job] = await ctx.database.get('living_memory_job', {})
-        assert.equal(job.status, 'failed')
-        assert.equal(job.error, '服务重启时任务尚未完成。')
-        assert.ok(info.some((line) => line.includes('中断任务状态恢复完成')))
-    })
-})
-
-it('keeps job recovery silent when no jobs were interrupted', async () => {
-    await withLivingMemoryRepository(async (ctx, repository) => {
-        const { maintenance, info } = maintenanceOf(ctx, repository)
-        await maintenance.recoverInterruptedJobs()
-        assert.deepEqual(info, [])
-    })
-})
-
 it('deletes an archived entry only after its importance-weighted decay', async () => {
     await withLivingMemoryRepository(async (ctx, repository) => {
         const now = new Date()
@@ -104,37 +78,5 @@ it('deletes an archived entry only after its importance-weighted decay', async (
             await ctx.database.get('living_memory_entry', {}, ['id'])
         ).map((entry) => entry.id)
         assert.deepEqual(remaining.sort(), ['active', 'inside-grace'])
-    })
-})
-
-it('removes job audit rows older than a week', async () => {
-    await withLivingMemoryRepository(async (ctx, repository) => {
-        const old = new Date(Date.now() - 8 * DAY)
-        await ctx.database.create('living_memory_job', {
-            id: 'old-job',
-            presetId: 'preset-1',
-            conversationId: 'conversation-1',
-            kind: 'recall',
-            status: 'completed',
-            input: 'query',
-            detail: null,
-            error: null,
-            createdAt: old,
-            startedAt: old,
-            finishedAt: old,
-            updatedAt: old
-        })
-        await repository.createJob(
-            { conversationId: 'conversation-1', presetId: 'preset-1' },
-            'recall',
-            'recent'
-        )
-
-        const { maintenance } = maintenanceOf(ctx, repository)
-        await maintenance.pruneExpiredJobs()
-
-        const remaining = await ctx.database.get('living_memory_job', {}, ['id'])
-        assert.equal(remaining.length, 1)
-        assert.notEqual(remaining[0].id, 'old-job')
     })
 })

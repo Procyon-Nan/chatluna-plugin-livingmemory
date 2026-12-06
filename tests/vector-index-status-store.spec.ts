@@ -90,7 +90,7 @@ it('keeps the maintenance window open until its opener ends it', () => {
     }
     assert.equal(store.snapshot().state, 'building')
 
-    store.markBuilding('job-1')
+    store.setCurrentJob('job-1')
     assert.equal(store.snapshot().currentJobId, 'job-1')
     // 任意任务结束（含按预设对账任务）只清 jobId，无权关闭窗口。
     store.setCurrentJob(null)
@@ -177,8 +177,13 @@ it('keeps per-preset building marks display-only across inspections', () => {
         ]
     )
 
-    store.clearPresetBuilding('preset-a')
-    store.clearPresetBuilding('preset-ghost')
+    store.setCurrentJob('job-1')
+    store.markPresetBuilding('preset-a', 'job-2', 6)
+    assert.equal(store.snapshot().currentJobId, 'job-1')
+    store.clearPresetBuilding('preset-a', 'job-1')
+    assert.equal(store.snapshot().presets.find(p => p.presetId === 'preset-a')?.state, 'building')
+    store.clearPresetBuilding('preset-a', 'job-2')
+    store.clearPresetBuilding('preset-ghost', 'job-1')
     assert.equal(store.snapshot().state, 'ready')
     assert.deepEqual(
         store.snapshot().presets.map((preset) => preset.presetId),

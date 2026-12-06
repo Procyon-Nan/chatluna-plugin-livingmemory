@@ -46,13 +46,13 @@ livingmemory/
 │   ├── routing.ts              # 对话规则注册与本轮有效配置读取
 │   ├── query.ts                # 记忆、快照、画像的列表过滤、分面统计与分页
 │   ├── worker_artifacts.ts     # 解析 Worker 打包产物路径（源码与构建包共用）
-│   ├── contracts/              # 跨模块契约：记忆与任务、工作流、向量索引、管理接口与前后端共享的 WebUI 状态和动作；随客户端源码发布
+│   ├── contracts/              # 跨模块契约：记忆、工作流、向量索引、管理接口与前后端共享的 WebUI 状态和动作；随客户端源码发布
 │   ├── service/
 │   │   ├── user_profile.ts     # 人物画像生成、审阅与注入渲染
 │   │   ├── chat_history.ts     # 无缓存读取框架聊天历史，转换真实时间、昵称与正文，筛选消费范围
 │   │   ├── conversation_hooks.ts # 对话钩子：本轮注入、回复后召回、旁听触发、实际交付等待、历史与预设消费边界
 │   │   ├── injection_trace.ts  # 按 Bot 回合汇总实际发出的注入内容并写入会话轨迹
-│   │   ├── app/                # 应用层组装：管理服务与命令、WebUI 数据面、启动与每日维护、变更服务、管理页视图与任务通知
+│   │   ├── app/                # 应用层组装：管理服务与命令、WebUI 数据面、启动与每日维护、变更服务、管理页视图
 │   │   ├── logging/            # 诊断日志构造、凭据脱敏与模型调用记录
 │   │   ├── memory/             # 字段规范化、说话人身份、来源消息、人设卡片
 │   │   │   ├── model_ids.ts   # 模型记忆 ID 的尾号展示、冲突识别与解析
@@ -60,14 +60,14 @@ livingmemory/
 │   │   │   ├── origins/        # 读取与校验记忆的消息来源
 │   │   │   ├── snapshot/       # 召回快照的文本渲染
 │   │   │   └── tools/          # 记忆工具：检索、增删改合并拆分、共用回执与注册入口
-│   │   ├── persistence/        # 表定义、条目/快照/任务/画像/人设仓储与事务；source_migration.ts 匹配迁入记忆的来源会话
+│   │   ├── persistence/        # 表定义、条目/快照/画像/人设仓储与事务；source_migration.ts 匹配迁入记忆的来源会话
 │   │   │   └── preset_import.ts # 校验导入文件、转换主键并在事务内恢复数据
 │   │   ├── prompts/            # 提示词骨架：结构化 schema、工具参数说明、记忆渲染
 │   │   ├── shared/             # 串行任务队列与通用工具
 │   │   ├── transcript/         # 聊天转写、来源与文本渲染
 │   │   ├── vector_index/       # PGlite + pgvector 索引：维护、重建、对账、状态与 Worker
 │   │   │   └── worker/         # 索引进程内实现：schema、查询、变更、Dream 近邻
-│   │   └── workflows/          # 工作流：工具循环、结构化输出、任务跟踪
+│   │   └── workflows/          # 工作流：工具循环、结构化输出
 │   │       ├── preset_tasks.ts        # 预设后台任务的取消与清空
 │   │       ├── extraction/     # 自动提取协调器与提取器
 │   │       ├── recall/         # 召回协调器、代理式召回与混合检索

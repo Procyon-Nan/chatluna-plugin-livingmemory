@@ -14,11 +14,6 @@ import type { Context } from 'cordis'
 import type { LivingMemoryLogSink } from '../src/service/logging/logger.ts'
 import { LivingMemoryLogger } from '../src/service/logging/logger.ts'
 import type {
-    MemoryJobKind,
-    MemoryJobRecord,
-    MemoryScope
-} from '../src/contracts/memory.ts'
-import type {
     MemoryIndexSourceRecord
 } from '../src/contracts/vector_index.ts'
 import {
@@ -46,7 +41,6 @@ const createSource = (
 })
 
 class TestVectorIndexRepository {
-    readonly jobs: MemoryJobRecord[] = []
     readonly sources: MemoryIndexSourceRecord[]
 
     constructor(sources: MemoryIndexSourceRecord[]) {
@@ -82,32 +76,6 @@ class TestVectorIndexRepository {
 
     async countEntries() {
         return this.sources.length
-    }
-
-    async createJob(scope: MemoryScope, kind: MemoryJobKind, input: string) {
-        const now = new Date()
-        const job: MemoryJobRecord = {
-            id: `job-${this.jobs.length + 1}`,
-            presetId: scope.presetId,
-            conversationId: scope.conversationId,
-            kind,
-            status: 'pending',
-            input,
-            detail: null,
-            error: null,
-            createdAt: now,
-            startedAt: null,
-            finishedAt: null,
-            updatedAt: now
-        }
-        this.jobs.push(job)
-        return job
-    }
-
-    async updateJob(id: string, patch: Partial<MemoryJobRecord>) {
-        const job = this.jobs.find((item) => item.id === id)
-        assert.ok(job)
-        Object.assign(job, patch)
     }
 
     private page<T extends { id: string }>(
@@ -174,6 +142,7 @@ const createService = (options: {
     dimension: number
     debug?: boolean
     logger?: LivingMemoryLogSink
+    emit?: (event: string) => void
     calls?: string[][]
     schemaVersion?: number
     workerPath?: string
@@ -188,6 +157,7 @@ const createService = (options: {
         options.onDocuments
     )
     const ctx = {
+        emit: options.emit ?? (() => {}),
         chatluna: {
             embed: async (
                 values: string | readonly string[],
@@ -256,7 +226,12 @@ it('stays in building until the embedding provider resolves', async () => {
             signalEmbedStarted = resolvePromise
         })
         let probeCalls = 0
+        const states: string[] = []
         const service = createService({
+            emit(event) {
+                assert.equal(event, 'livingmemory/index-change')
+                states.push(service.getStatus().state)
+            },
             repository: new TestVectorIndexRepository([
                 createSource('memory-a')
             ]),
@@ -283,6 +258,8 @@ it('stays in building until the embedding provider resolves', async () => {
         releaseEmbed?.()
         await initialization
         assert.equal(probeCalls, 1)
+        assert.ok(states.includes('building'))
+        assert.equal(states.at(-1), 'ready')
         assert.equal(service.getStatus().state, 'ready')
         await service.stop()
     })
@@ -313,10 +290,6 @@ it('builds the index once and reuses its manifest after restart', async () => {
         assert.equal(firstStatus.state, 'ready')
         assert.equal(firstStatus.presets[0].indexedCount, 2)
         assert.doesNotThrow(() => first.assertPresetReady('preset-a'))
-        assert.equal(repository.jobs[0].status, 'completed')
-        assert.equal(repository.jobs[0].detail, '处理记忆：2 条')
-        assert.equal(repository.jobs[1].status, 'completed')
-        assert.equal(repository.jobs[1].detail, '近邻索引：已构建')
         assert.ok(
             firstCalls.some((texts) => texts.includes('content memory-a'))
         )
@@ -374,9 +347,6 @@ it('builds the index once and reuses its manifest after restart', async () => {
             secondStatus.manifest?.generation,
             firstStatus.manifest?.generation
         )
-        assert.equal(repository.jobs[2].status, 'completed')
-        assert.equal(repository.jobs[2].detail, '处理记忆：2 条')
-        assert.equal(repository.jobs[3].detail, '近邻索引：复用已有索引')
         assert.equal(secondCalls.length, 1)
         await second.stop()
     })
@@ -387,7 +357,9 @@ it('keeps exact recall ready when the independent HNSW maintenance fails', async
         const repository = new TestVectorIndexRepository([
             createSource('memory-a')
         ])
+        const captured = createLogger()
         const service = createService({
+            logger: captured.logger,
             repository,
             modelId: 'model-a',
             dimension: 3,
@@ -406,7 +378,8 @@ it('keeps exact recall ready when the independent HNSW maintenance fails', async
             await service.start()
             await service.waitForInitialization()
             assert.equal(service.getStatus().state, 'ready')
-            assert.equal(repository.jobs.at(-1)?.status, 'failed')
+            assert.equal(captured.warnings.length, 1)
+            assert.match(String(captured.warnings[0][0]), /Dream 近邻索引维护失败/u)
             const page = await service.readVectorSnapshot('preset-a', [
                 'memory-a'
             ])
@@ -456,7 +429,6 @@ it('restarts the worker and reinitializes the existing index', async () => {
         await service.waitForInitialization()
 
         assert.equal(service.getStatus().state, 'ready')
-        assert.equal(repository.jobs.length, 4)
         await service.stop()
     })
 })
@@ -539,8 +511,6 @@ it('starts a full rebuild without blocking the caller', async () => {
         await service.waitForMaintenance()
 
         assert.equal(service.getStatus().state, 'ready')
-        assert.match(repository.jobs.at(-2)?.input ?? '', /manual rebuild/u)
-        assert.equal(repository.jobs.at(-1)?.detail, '近邻索引：已构建')
         await service.stop()
     })
 }, 120_000)
@@ -790,7 +760,6 @@ it('fails startup and preserves an unreadable formal database', async () => {
 
         await assert.rejects(service.start())
         assert.equal(service.getStatus().state, 'unavailable')
-        assert.equal(repository.jobs.length, 0)
         assert.equal(
             await readFile(
                 resolve(indexDirectory, 'vector-index.pglite'),
@@ -851,11 +820,11 @@ it('keeps index jobs running until work completes and records failures', async (
 
         await service.start()
         await documentsStarted
-        assert.equal(repository.jobs[0].status, 'running')
+        assert.ok(service.getStatus().currentJobId)
         assert.ok(releaseDocuments)
         releaseDocuments()
         await service.waitForInitialization()
-        assert.equal(repository.jobs[0].status, 'completed')
+        assert.equal(service.getStatus().currentJobId, null)
         await service.stop()
     })
 
@@ -878,14 +847,11 @@ it('keeps index jobs running until work completes and records failures', async (
 
         await service.start()
         await service.waitForInitialization()
-        assert.equal(repository.jobs[0].status, 'failed')
-        assert.match(repository.jobs[0].error ?? '', /embedding failure/u)
-        assert.equal(repository.jobs[0].detail, '索引重建失败')
         assert.equal(service.getStatus().state, 'unavailable')
         assert.equal(captured.warnings.length, 2)
         const failureLog = String(captured.warnings[0][0])
         assert.match(failureLog, /事件：索引重建失败/u)
-        assert.ok(failureLog.includes(`任务：${repository.jobs[0].id}`))
+        assert.match(failureLog, /任务：[\da-f-]{36}/u)
         assert.match(failureLog, /预设：\*/u)
         assert.match(String(captured.warnings[1][0]), /事件：向量索引服务异常/u)
         await service.stop()

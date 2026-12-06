@@ -12,7 +12,7 @@ import type { LivingMemoryLogger } from '../src/service/logging/logger.ts'
 import {
     createSnapshotItem,
     createCapturedLogger,
-    createJobStore,
+
     logger,
     scope as baseScope,
     waitFor
@@ -55,7 +55,6 @@ const createCoordinator = (options: {
             }
         },
         {
-            createFailedJob: createJobStore().createFailedJob,
             upsertSnapshot: async () => {},
             getLatestSnapshotByScope: async () => undefined,
             ...options.repository
@@ -85,7 +84,6 @@ it('isolates custom sources for recall without changing which snapshot the conve
     const shared = { ...scope, conversationId: 'custom:test' }
     const rules = { recallIntervalMessages: 20, snapshotMaxLines: 5, enableConversationIsolation: true, snapshotScope: 'conversation' as const }
     const coordinator = new LivingMemoryRecallCoordinator('test/model', { after: async () => [] }, {
-        createFailedJob: createJobStore().createFailedJob,
         upsertSnapshot: async () => {},
         getLatestSnapshotByScope: async scope => { snapshots.push(scope.conversationId); return undefined }
     }, { run: async (_rules, source) => { seen.push(source.conversationId); return null } }, logger)
@@ -166,14 +164,12 @@ it('replaces a queued recall with the first turn after a conversation reset', as
     }
 })
 
-it('persists the agentic snapshot without persisting a successful job', async () => {
-    const jobStore = createJobStore()
+it('persists the agentic snapshot', async () => {
     const snapshots: { query: string; items: AgenticMemorySnapshotItem[] }[] =
         []
     const captured = createCapturedLogger(false)
     const coordinator = createCoordinator({
         repository: {
-            createFailedJob: jobStore.createFailedJob,
             upsertSnapshot: async (_scope, query, items) => {
                 snapshots.push({ query, items })
             }
@@ -191,7 +187,6 @@ it('persists the agentic snapshot without persisting a successful job', async ()
         'agentic recall snapshot update'
     )
 
-    assert.equal(jobStore.jobs.length, 0)
     assert.equal(snapshots.length, 1)
     const snapshot = createSnapshotItem('  remembered context  ')
     assert.equal(snapshots[0].query, JSON.stringify(snapshot.toolCallSummary))
@@ -201,13 +196,11 @@ it('persists the agentic snapshot without persisting a successful job', async ()
     )
 })
 
-it('keeps the previous snapshot without persisting a job when the agent passes', async () => {
-    const jobStore = createJobStore()
+it('keeps the previous snapshot when the agent passes', async () => {
     let snapshotWrites = 0
     const captured = createCapturedLogger()
     const coordinator = createCoordinator({
         repository: {
-            createFailedJob: jobStore.createFailedJob,
             upsertSnapshot: async () => {
                 snapshotWrites += 1
             }
@@ -226,16 +219,14 @@ it('keeps the previous snapshot without persisting a job when the agent passes',
     )
 
     assert.equal(snapshotWrites, 0)
-    assert.equal(jobStore.jobs.length, 0)
+
 })
 
 it('skips empty chat history without reading a snapshot or consuming the interval', async () => {
-    const jobStore = createJobStore()
     let snapshotReads = 0
     let runCalls = 0
     const coordinator = createCoordinator({
         repository: {
-            createFailedJob: jobStore.createFailedJob,
             getLatestSnapshotByScope: async () => { snapshotReads++; return undefined }
         },
         run: async () => { runCalls++; return null },
@@ -246,18 +237,16 @@ it('skips empty chat history without reading a snapshot or consuming the interva
     await new Promise<void>((resolve) => setImmediate(resolve))
     assert.equal(snapshotReads, 0)
     assert.equal(runCalls, 0)
-    assert.equal(jobStore.jobs.length, 0)
+
 
     await coordinator.queue(coordinator.rules, scope, chatHistory, 101)
     await waitFor(() => runCalls === 1, 'first nonempty chat window')
 })
 
-it('skips recall without persisting a job when subModel is not configured', async () => {
-    const jobStore = createJobStore()
+it('skips recall when subModel is not configured', async () => {
     let runCalls = 0
     const captured = createCapturedLogger()
     const coordinator = createCoordinator({
-        repository: { createFailedJob: jobStore.createFailedJob },
         run: async () => {
             runCalls += 1
             return createSnapshotItem('unused')
@@ -269,7 +258,7 @@ it('skips recall without persisting a job when subModel is not configured', asyn
     await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
 
     assert.equal(runCalls, 0)
-    assert.equal(jobStore.jobs.length, 0)
+
     assert.ok(
         captured.info.some(
             (message) =>
@@ -280,7 +269,6 @@ it('skips recall without persisting a job when subModel is not configured', asyn
 })
 
 it('serializes recall runs for the same scope without persisted running state', async () => {
-    const jobStore = createJobStore()
     let resolveRun: ((snapshot: null) => void) | undefined
     let runCalls = 0
     const captured = createCapturedLogger()
@@ -288,7 +276,6 @@ it('serializes recall runs for the same scope without persisted running state', 
         resolveRun = resolve
     })
     const coordinator = createCoordinator({
-        repository: { createFailedJob: jobStore.createFailedJob },
         run: async () => {
             runCalls += 1
             return await pendingRun
@@ -312,34 +299,29 @@ it('serializes recall runs for the same scope without persisted running state', 
         'serialized recall completion'
     )
 
-    assert.equal(jobStore.jobs.length, 0)
 })
 
-it('persists one failed recall job when the agentic executor throws', async () => {
-    const jobStore = createJobStore()
+it('logs the failure when the agentic executor throws', async () => {
+    const captured = createCapturedLogger()
     const coordinator = createCoordinator({
-        repository: { createFailedJob: jobStore.createFailedJob },
+        logger: captured.logger,
+
         run: async () => {
             throw new Error('agentic failure')
         }
     })
 
     await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
-    await waitFor(() => jobStore.jobs.length === 1, 'failed agentic recall')
+    await waitFor(() => captured.warnings.length === 1, 'failed agentic recall')
 
-    const job = jobStore.jobs[0]
-    assert.equal(job?.status, 'failed')
-    assert.equal(job?.input, '[2026-07-01 08:00] 助手：之前的答复\n[2026-07-01 08:01] 用户：记忆查询')
-    assert.equal(+job!.createdAt, +job!.startedAt!)
-    assert.ok(+job!.finishedAt! >= +job!.startedAt!)
-    assert.match(job?.error ?? '', /agentic failure/u)
+    assert.match(String(captured.warnings[0]), /agentic failure/u)
 })
 
-it('persists one failed recall job when snapshot persistence throws', async () => {
-    const jobStore = createJobStore()
+it('logs the failure when snapshot persistence throws', async () => {
+    const captured = createCapturedLogger()
     const coordinator = createCoordinator({
+        logger: captured.logger,
         repository: {
-            createFailedJob: jobStore.createFailedJob,
             upsertSnapshot: async () => {
                 throw new Error('snapshot write failure')
             }
@@ -347,16 +329,17 @@ it('persists one failed recall job when snapshot persistence throws', async () =
     })
 
     await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
-    await waitFor(() => jobStore.jobs.length === 1, 'failed snapshot write')
+    await waitFor(() => captured.warnings.length === 1, 'failed snapshot write')
 
-    assert.match(jobStore.jobs[0]?.error ?? '', /snapshot write failure/u)
+    assert.match(String(captured.warnings[0]), /snapshot write failure/u)
 })
 
 it('retries immediately after a failed recall instead of waiting out the interval', async () => {
-    const jobStore = createJobStore()
+    const captured = createCapturedLogger()
     let runCalls = 0
     const coordinator = createCoordinator({
-        repository: { createFailedJob: jobStore.createFailedJob },
+        logger: captured.logger,
+
         run: async () => {
             runCalls += 1
             if (runCalls === 1) {
@@ -368,7 +351,7 @@ it('retries immediately after a failed recall instead of waiting out the interva
     })
 
     await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
-    await waitFor(() => jobStore.jobs.length === 1, 'failed first recall')
+    await waitFor(() => captured.warnings.length === 1, 'failed first recall')
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     // 日志没有新消息：锚点若未清除，这次请求会被间隔拦下
@@ -456,11 +439,12 @@ it('starts a new recall interval on every preset switch including switching back
     await coordinator.stop()
 })
 
-it('cancels an in-flight recall without recording a failed job', async () => {
-    const jobStore = createJobStore()
+it('cancels an in-flight recall without logging a failure', async () => {
+    const captured = createCapturedLogger()
     let signalSeen: AbortSignal | undefined
     const coordinator = createCoordinator({
-        repository: { createFailedJob: jobStore.createFailedJob },
+        logger: captured.logger,
+
         run: async (_history, _logger, signal) => {
             signalSeen = signal
             await new Promise((resolve, reject) =>
@@ -477,12 +461,12 @@ it('cancels an in-flight recall without recording a failed job', async () => {
     void queued
 
     await coordinator.stop()
-    assert.deepEqual(jobStore.jobs, [])
+    assert.deepEqual(captured.warnings, [])
 
     // 停止后不再接收新触发
     await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
     await new Promise((resolve) => setTimeout(resolve, 20))
-    assert.deepEqual(jobStore.jobs, [])
+    assert.deepEqual(captured.warnings, [])
 })
 
 it('discards an in-flight snapshot when clearing a preset or resetting its conversation', async () => {

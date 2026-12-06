@@ -381,7 +381,6 @@ it('imports large preset exports in bounded batches', async () => {
             (await repository.listPresetSpeakers(targetPresetId)).length,
             101
         )
-        assert.deepEqual(await repository.listJobsByPreset(targetPresetId), [])
     })
 })
 

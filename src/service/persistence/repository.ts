@@ -5,8 +5,6 @@ import type {
     LivingMemoryPresetExport,
     LivingMemoryPresetExportV6,
     MemoryEntryRecord,
-    MemoryJobKind,
-    MemoryJobRecord,
     MemoryMutationInput,
     MemoryScope,
     MemorySnapshotRecord,
@@ -22,7 +20,6 @@ import type {
 import type { MemoryIndexSourceRecord } from '../../contracts/vector_index.ts'
 import type {
     AttributedMemoryItem,
-    JobRepository,
     RecallRepository,
     SnapshotRepository,
     UserProfileMemoryRepository,
@@ -30,7 +27,6 @@ import type {
 } from '../../contracts/workflows.ts'
 import { withSourceLabels } from '../memory/conversation_sources.ts'
 import { LivingMemoryEntryRepository } from './entries.ts'
-import { LivingMemoryJobRepository } from './jobs.ts'
 import { LivingMemorySnapshotRepository } from './snapshots.ts'
 import { defineLivingMemoryTables } from './tables.ts'
 import { LivingMemoryUserProfileRepository } from './user_profiles.ts'
@@ -51,12 +47,10 @@ export class LivingMemoryRepository
     implements
         RecallRepository,
         SnapshotRepository,
-        JobRepository,
         UserProfileMemoryRepository,
         UserProfileRepository
 {
     readonly entries: LivingMemoryEntryRepository
-    private readonly jobs: LivingMemoryJobRepository
     private readonly snapshots: LivingMemorySnapshotRepository
     private readonly userProfiles: LivingMemoryUserProfileRepository
     private readonly presetPersonas: LivingMemoryPresetPersonaRepository
@@ -66,7 +60,6 @@ export class LivingMemoryRepository
         this.entries = new LivingMemoryEntryRepository(ctx, (callback) =>
             this.runTransaction(callback)
         )
-        this.jobs = new LivingMemoryJobRepository(ctx)
         this.snapshots = new LivingMemorySnapshotRepository(ctx)
         this.userProfiles = new LivingMemoryUserProfileRepository(
             ctx,
@@ -290,47 +283,6 @@ export class LivingMemoryRepository
         return this.changed(this.snapshots.deleteSnapshotsByPreset(presetId))
     }
 
-    createJob(
-        scope: MemoryScope,
-        kind: MemoryJobKind,
-        input: string
-    ): Promise<MemoryJobRecord> {
-        return this.jobs.createJob(scope, kind, input)
-    }
-
-    createFailedJob(
-        scope: MemoryScope,
-        kind: MemoryJobKind,
-        input: string,
-        error: unknown,
-        startedAt: Date
-    ): Promise<MemoryJobRecord> {
-        return this.jobs.createFailedJob(scope, kind, input, error, startedAt)
-    }
-
-    updateJob(id: string, patch: Partial<MemoryJobRecord>): Promise<void> {
-        return this.jobs.updateJob(id, patch)
-    }
-
-    listJobsByPreset(presetId: string): Promise<MemoryJobRecord[]> {
-        return this.jobs.listJobsByPreset(presetId)
-    }
-
-    watchJobs(listener: (job: MemoryJobRecord) => void): () => void {
-        return this.jobs.watchJobs(listener)
-    }
-
-    markStaleRunningJobsAsFailed(
-        options: { presetId?: string; kind?: MemoryJobKind } = {},
-        reason?: string
-    ): Promise<MemoryJobRecord[]> {
-        return this.jobs.markStaleRunningJobsAsFailed(options, reason)
-    }
-
-    removeExpiredJobs(deadline: Date): Promise<void> {
-        return this.jobs.removeExpiredJobs(deadline)
-    }
-
     listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]> {
         return this.userProfiles.listPresetSpeakers(presetId)
     }
@@ -407,7 +359,6 @@ export class LivingMemoryRepository
             await database.remove('living_memory_entry', { presetId })
             await database.remove('living_memory_entry_speaker', { presetId })
             await database.remove('living_memory_snapshot', { presetId })
-            await database.remove('living_memory_job', { presetId })
             await database.remove('living_memory_user_profile', { presetId })
             await database.remove('living_memory_preset_speaker', { presetId })
         })
@@ -471,10 +422,9 @@ export class LivingMemoryRepository
             'living_memory_entry', 'living_memory_snapshot', 'living_memory_user_profile',
             'living_memory_preset_speaker', 'living_memory_preset_persona'
         ] as const
-        const rows = await Promise.all([
-            ...tables.map(table => this.database.select(table).groupBy('presetId').execute(['presetId'])),
-            this.database.select('living_memory_job', { kind: { $ne: 'index' } }).groupBy('presetId').execute(['presetId'])
-        ])
+        const rows = await Promise.all(tables.map(table =>
+            this.database.select(table).groupBy('presetId').execute(['presetId'])
+        ))
         return [...new Set(rows.flat().map(row => row.presetId).filter(Boolean))]
     }
 }

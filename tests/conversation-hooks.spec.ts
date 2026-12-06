@@ -17,7 +17,7 @@ import { LivingMemoryConversationHooks } from '../src/service/conversation_hooks
 import { LivingMemoryChatHistory } from '../src/service/chat_history.ts'
 import type { ChatHistoryScope } from '../src/service/chat_history.ts'
 import type { LivingMemoryTranscriptMessage } from '../src/contracts/memory.ts'
-import { createCapturedLogger, createJobStore, createSnapshotItem } from './workflow-test-utils.ts'
+import { createCapturedLogger, createSnapshotItem } from './workflow-test-utils.ts'
 import { FrameworkHistoryFixture, historyMessage } from './chat-history-test-utils.ts'
 
 const injectionBody = (content: ChatMessage['content']) => unwrapPromptSection(contentText(content))
@@ -89,7 +89,6 @@ function createHarness(config: {
     const hooks = new LivingMemoryConversationHooks(ctx, {
         history,
         recall: onModel ? new LivingMemoryRecallCoordinator('test/model', history, {
-            createFailedJob: createJobStore().createFailedJob,
             getLatestSnapshotByScope: async () => undefined,
             upsertSnapshot: async () => {}
         }, { run: async (_settings, _scope, input) => { await onModel(input); return null } }, captured.logger) : {

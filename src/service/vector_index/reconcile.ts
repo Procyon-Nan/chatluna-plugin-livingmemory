@@ -27,12 +27,6 @@ export type VectorIndexReconcileWorker = Pick<
     'applyMutation' | 'clearPreset' | 'markPresetState' | 'readInventoryPage'
 >
 
-export interface VectorIndexReconcileProgress {
-    presetId: string
-    completed: number
-    total: number
-}
-
 const requiresMetadataUpdate = (
     document: VectorIndexDocument,
     inventory: VectorIndexInventoryItem
@@ -72,7 +66,6 @@ export const reconcileVectorIndexPreset = async (options: {
     worker: VectorIndexReconcileWorker
     embeddings: EmbeddingsLike
     dimension: number
-    onProgress: (progress: VectorIndexReconcileProgress) => Promise<void>
     shouldStop: () => boolean
 }) => {
     const {
@@ -81,7 +74,6 @@ export const reconcileVectorIndexPreset = async (options: {
         worker,
         embeddings,
         dimension,
-        onProgress,
         shouldStop
     } = options
     const total = await repository.countEntriesByPreset(presetId)
@@ -95,7 +87,6 @@ export const reconcileVectorIndexPreset = async (options: {
         const inventory = await readPresetInventory(worker, presetId)
         indexedCount = inventory.size
         let cursor: string | null = null
-        let completed = 0
         while (true) {
             if (shouldStop()) {
                 throw new Error('vector index service is stopping')
@@ -148,8 +139,6 @@ export const reconcileVectorIndexPreset = async (options: {
                 deletes: []
             })
             indexedCount = mutation.indexedCount
-            completed += sources.length
-            await onProgress({ presetId, completed, total })
             cursor = sources[sources.length - 1].id
         }
 

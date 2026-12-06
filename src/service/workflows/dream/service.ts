@@ -196,25 +196,6 @@ export class LivingMemoryDreamService {
         } else if (coverage.unprocessedMemoryIds.length > 0) {
             status = 'partial'
         }
-        const detail = [
-            input.mode === 'full'
-                ? `已处理 ${coverage.processedCount}/${coverage.targetCount} 条记忆，共 ${state.batches.length} 个批次。`
-                : `各组累计处理 ${coverage.processedCount}/${coverage.targetCount} 项，共 ${state.batches.length} 组。`,
-            `检查 ${state.stats.kept} 条，合并 ${state.stats.merged} 次，拆分 ${state.stats.split} 次，更新 ${state.stats.updated} 条，归档 ${state.stats.archived} 条。`,
-            ...state.skippedBatches.map(
-                (batch) =>
-                    `批次 ${batch.batchId} 跳过剩余记忆：${batch.reason}。跳过的记忆 ID：${batch.memoryIds.join('、') || '无'}`
-            ),
-            ...state.completedBatches.map(
-                (batch) =>
-                    `批次 ${batch.batchId} 已处理 ${batch.processedCount}/${batch.targetCount} 条。未处理的记忆 ID：${batch.unprocessedMemoryIds.join('、') || '无'}`
-            ),
-            input.mode === 'post-extraction' ? `未整理的新记忆 ID：${state.untouchedSeedIds.join('、') || '无'}` : '',
-            `未处理的记忆 ID：${coverage.unprocessedMemoryIds.join('、') || '无'}`,
-            error === undefined ? '' : `失败原因：${error}`
-        ]
-            .filter(Boolean)
-            .join('\n')
         if (error === undefined) {
             this.onOrganized(
                 presetId,
@@ -234,8 +215,7 @@ export class LivingMemoryDreamService {
             skippedBatches: state.skippedBatches,
             skipped: state.skippedBatches.length,
             ...state.stats,
-            error,
-            detail
+            error
         }
     }
 

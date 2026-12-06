@@ -119,7 +119,7 @@ export class LivingMemoryAdminService {
         return this.deps.searchEngine.searchMemoriesDetailed(presetId, input)
     }
 
-    // ── 快照与任务 ────────────────────────────────────────────────────
+    // ── 快照与 Dream ────────────────────────────────────────────────────
 
     async listSnapshots(
         query: SnapshotListQuery
