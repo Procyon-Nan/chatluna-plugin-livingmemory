@@ -56,6 +56,7 @@ const createCoordinator = (options: {
         },
         {
             upsertSnapshot: async () => {},
+            clearSnapshot: async () => false,
             getLatestSnapshotByScope: async () => undefined,
             ...options.repository
         },
@@ -85,6 +86,7 @@ it('isolates custom sources for recall without changing which snapshot the conve
     const rules = { recallIntervalMessages: 20, snapshotMaxLines: 5, enableConversationIsolation: true, snapshotScope: 'conversation' as const }
     const coordinator = new LivingMemoryRecallCoordinator('test/model', { after: async () => [] }, {
         upsertSnapshot: async () => {},
+        clearSnapshot: async () => false,
         getLatestSnapshotByScope: async scope => { snapshots.push(scope.conversationId); return undefined }
     }, { run: async (_rules, source) => { seen.push(source.conversationId); return null } }, logger)
     try {
@@ -97,6 +99,33 @@ it('isolates custom sources for recall without changing which snapshot the conve
     } finally {
         await coordinator.stop()
     }
+})
+
+it('clears a shared snapshot after pending recall without touching the private snapshot', async () => {
+    await withLivingMemoryRepository(async (_ctx, repository) => {
+        const shared = { presetId: scope.presetId, conversationId: null }
+        await repository.upsertSnapshot(scope, '', [createSnapshotItem('private')])
+        const gate = Promise.withResolvers<void>()
+        const coordinator = new LivingMemoryRecallCoordinator('test/model', { after: async () => [] }, repository, {
+            run: async (_settings, _origin, _input, _previous, save) => {
+                await gate.promise
+                const item = createSnapshotItem('shared')
+                await save(item)
+                return item
+            }
+        }, logger)
+        try {
+            await coordinator.queue({ recallIntervalMessages: 2, snapshotMaxLines: 5, enableConversationIsolation: false, snapshotScope: 'preset' }, scope, chatHistory, 1)
+            const cleared = coordinator.clearSnapshot(shared)
+            gate.resolve()
+            assert.equal(await cleared, true)
+            assert.equal(await coordinator.clearSnapshot(shared), false)
+            assert.equal((await repository.getLatestSnapshotByScope(scope))?.items[0]?.finalText, 'private')
+        } finally {
+            gate.resolve()
+            await coordinator.stop()
+        }
+    })
 })
 
 it('edits a shared snapshot in order while retaining the triggering conversation', async () => {

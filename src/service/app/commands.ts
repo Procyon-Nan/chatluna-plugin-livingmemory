@@ -2,19 +2,22 @@ import type { Context } from 'cordis'
 import type { Session } from 'koishi'
 import type {} from 'koishi'
 import type { LivingMemoryAdminService } from './admin_service.ts'
+import { activePresetOf } from '../../routing.ts'
+import { snapshotScopeOf } from '../memory/helpers.ts'
+import type { LivingMemoryRecallCoordinator } from '../workflows/recall/coordinator.ts'
 import { formatLogScope } from '../logging/logger.ts'
 
 const COMMAND_AUTHORITY = 3
 
-/**
- * `/livingmemory` 命令：按文本或用户归档记忆、删除用户画像。
- * 归档和删除前通过 session.prompt 等待确认；超时取消。
- */
-export const livingMemoryCommands = (ctx: Context, admin: LivingMemoryAdminService) => {
+export const livingMemoryCommands = (
+    ctx: Context,
+    admin: LivingMemoryAdminService,
+    recall: Pick<LivingMemoryRecallCoordinator, 'clearSnapshot'>
+) => {
     const command = ctx
         .command(
             'livingmemory <preset:string> [operation:string] [filter:string] [value:text]',
-            '管理指定预设下的记忆与用户画像',
+            '清除当前快照或管理指定预设下的记忆与用户画像',
             { authority: COMMAND_AUTHORITY }
         )
         .option('delete', '-d 删除记忆或用户画像')
@@ -41,6 +44,19 @@ export const livingMemoryCommands = (ctx: Context, admin: LivingMemoryAdminServi
                 ['profile', options.profile]
             ].filter(([, item]) => item != null) as [string, string][]
             const resolvedOperation = options.delete === true ? 'delete' : operation
+            if (preset === 'clear' && resolvedOperation === undefined && !selectedFilters.length) {
+                const conversationId = session.conversation.key
+                const head = await ctx.conversations.current(conversationId)
+                if (!head) return '未找到当前会话。'
+                const agent = ctx.conversations.live(conversationId)?.agent
+                const presetId = agent?.session.id === head.sessionId
+                    ? activePresetOf(ctx, agent, head.presetId)
+                    : head.presetId
+                if (!presetId) return '当前会话没有有效预设。'
+                const scope = snapshotScopeOf({ presetId, conversationId }, session.rules.get('livingmemory'))
+                const target = scope.conversationId === null ? '当前预设的共享快照' : '当前会话的独立快照'
+                return await recall.clearSnapshot(scope) ? `已清除${target}。` : `${target}不存在。`
+            }
             const [resolvedFilter, resolvedValue] =
                 selectedFilters[0] ?? [filter, value]
 
@@ -53,6 +69,7 @@ export const livingMemoryCommands = (ctx: Context, admin: LivingMemoryAdminServi
                 selectedFilters.length > 1
             ) {
                 return [
+                    '清除当前快照：livingmemory clear',
                     '命令格式：livingmemory <预设名> delete <text|user|profile> <匹配值>',
                     '简写：livingmemory <预设名> -d -<t|u|p> <匹配值>'
                 ].join('\n')

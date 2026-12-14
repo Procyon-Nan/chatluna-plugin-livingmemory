@@ -267,6 +267,10 @@ export class LivingMemoryRepository
         return this.changed(this.snapshots.upsertSnapshot(scope, query, items))
     }
 
+    clearSnapshot(scope: SnapshotScope) {
+        return this.changed(this.snapshots.clearSnapshot(scope))
+    }
+
     deleteSnapshot(
         snapshotId: string
     ): Promise<MemorySnapshotRecord | undefined> {

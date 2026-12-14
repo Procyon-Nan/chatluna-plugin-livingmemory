@@ -86,6 +86,8 @@ yarn build
 
 ## 命令
 
+`/livingmemory clear`（权限等级 3）直接清除当前会话使用的快照，无需确认。独立快照仅影响当前会话，共享快照影响同一预设下使用它的所有会话。清除会等待该快照已排队的召回完成，保留记忆和用户画像。
+
 `/livingmemory <预设> delete <text|user|profile> <匹配值>`（权限等级 3）
 
 简写 `/livingmemory <预设> -d -<t|u|p> <匹配值>`。删除前会发送确认消息并等待

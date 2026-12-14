@@ -7,6 +7,11 @@ import type {
 } from '../../contracts/memory.ts'
 import type { SnapshotRepository } from '../../contracts/workflows.ts'
 
+const snapshotFilter = (scope: SnapshotScope) => ({
+    presetId: scope.presetId,
+    conversationId: scope.conversationId ?? { $exists: false }
+})
+
 export class LivingMemorySnapshotRepository implements SnapshotRepository {
     constructor(private readonly ctx: Context) {}
 
@@ -82,10 +87,13 @@ export class LivingMemorySnapshotRepository implements SnapshotRepository {
     }
 
     private byScope(scope: SnapshotScope) {
-        return this.database.select('living_memory_snapshot', {
-            presetId: scope.presetId,
-            conversationId: scope.conversationId ?? { $exists: false }
-        }).orderBy('createdAt', 'desc').orderBy('id', 'asc')
+        return this.database.select('living_memory_snapshot', snapshotFilter(scope))
+            .orderBy('createdAt', 'desc').orderBy('id', 'asc')
+    }
+
+    async clearSnapshot(scope: SnapshotScope) {
+        const { removed } = await this.database.remove('living_memory_snapshot', snapshotFilter(scope))
+        return removed !== 0
     }
 
     async deleteSnapshot(

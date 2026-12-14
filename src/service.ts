@@ -251,11 +251,11 @@ export default class LivingmemoryService extends Service {
      * 不把 `koishi` 列进插件 `inject`：命令是可选能力，缺它不应让整插件不加载。
      */
     private registerCommands() {
-        const admin = this.admin
+        const { admin, recallCoordinator } = this
         this.ctx.plugin({
             name: 'livingmemory-commands',
             inject: ['koishi'],
-            apply: (ctx: Context) => livingMemoryCommands(ctx, admin)
+            apply: (ctx: Context) => livingMemoryCommands(ctx, admin, recallCoordinator)
         })
     }
 

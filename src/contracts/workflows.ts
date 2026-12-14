@@ -183,6 +183,7 @@ export interface SnapshotRepository {
         query: string,
         items: AgenticMemorySnapshotItem[]
     ): Promise<void>
+    clearSnapshot(scope: SnapshotScope): Promise<boolean>
     deleteSnapshot(
         snapshotId: string
     ): Promise<MemorySnapshotRecord | undefined>

@@ -21,7 +21,9 @@ type RecallSettings = Pick<RouteSettings, 'recallIntervalMessages' | 'snapshotMa
 type RecallMessageLog = Pick<LivingMemoryChatHistory, 'after'>
 
 type RecallAgenticExecutor = Pick<LivingMemoryAgenticRecallExecutor, 'run'>
-export type RecallWorkflowRepository = Pick<SnapshotRepository, 'upsertSnapshot' | 'getLatestSnapshotByScope'>
+export type RecallWorkflowRepository = Pick<SnapshotRepository, 'upsertSnapshot' | 'getLatestSnapshotByScope' | 'clearSnapshot'>
+
+const snapshotKey = (scope: SnapshotScope) => JSON.stringify([scope.presetId, scope.conversationId])
 
 interface RecallWindow {
     /** 上次召回的聊天位置；下一次只统计此后的真实聊天条数。 */
@@ -91,12 +93,11 @@ export class LivingMemoryRecallCoordinator {
         const runLogger = this.logger.with({ ...scope })
         window.anchor = currentPosition
         const snapshotScope = snapshotScopeOf(scope, settings)
-        const snapshotKey = JSON.stringify([snapshotScope.presetId, snapshotScope.conversationId])
         const controller = new AbortController()
         const done = this.tasks.run(scope.presetId, async presetSignal => {
             const signal = AbortSignal.any([controller.signal, presetSignal])
             try {
-                await this.snapshotUpdates.run(snapshotKey, () =>
+                await this.snapshotUpdates.run(snapshotKey(snapshotScope), () =>
                     this.run(settings, scope, snapshotScope, input, runLogger, signal, sourceId)
                 )
             } catch (error) {
@@ -108,6 +109,13 @@ export class LivingMemoryRecallCoordinator {
             }
         })
         window.pending = { controller, done }
+    }
+
+    /** 与同一快照的召回串行，避免清除后被在途召回写回。 */
+    clearSnapshot(scope: SnapshotScope) {
+        return this.tasks.run(scope.presetId, () =>
+            this.snapshotUpdates.run(snapshotKey(scope), () => this.repository.clearSnapshot(scope))
+        )
     }
 
     async stop() {

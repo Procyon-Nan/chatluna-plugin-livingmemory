@@ -11,6 +11,25 @@ const agenticItem = {
     matchedMemories: []
 }
 
+it('clears all revisions of one snapshot without touching other presets or conversations', async () => {
+    await withLivingMemoryRepository(async (ctx, repository) => {
+        const scope = { presetId: 'one', conversationId: 'A' }
+        for (const id of ['old', 'latest']) {
+            await ctx.database.create('living_memory_snapshot', {
+                ...scope, id, query: '', items: [], createdAt: new Date()
+            })
+        }
+        const otherPreset = { ...scope, presetId: 'two' }
+        const otherConversation = { ...scope, conversationId: 'B' }
+        await repository.upsertSnapshot(otherPreset, '', [agenticItem])
+        await repository.upsertSnapshot(otherConversation, '', [agenticItem])
+        assert.equal(await repository.clearSnapshot(scope), true)
+        assert.equal(await repository.getLatestSnapshotByScope(scope), undefined)
+        assert.ok(await repository.getLatestSnapshotByScope(otherPreset))
+        assert.ok(await repository.getLatestSnapshotByScope(otherConversation))
+    })
+})
+
 it('updates the latest snapshot and removes stale duplicates', async () => {
     await withLivingMemoryRepository(async (ctx, repository) => {
         const scope = {

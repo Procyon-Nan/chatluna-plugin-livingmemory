@@ -89,6 +89,7 @@ function createHarness(config: {
     const hooks = new LivingMemoryConversationHooks(ctx, {
         history,
         recall: onModel ? new LivingMemoryRecallCoordinator('test/model', history, {
+            clearSnapshot: async () => false,
             getLatestSnapshotByScope: async () => undefined,
             upsertSnapshot: async () => {}
         }, { run: async (_settings, _scope, input) => { await onModel(input); return null } }, captured.logger) : {
