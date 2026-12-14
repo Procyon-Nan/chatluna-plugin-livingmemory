@@ -1,0 +1,57 @@
+import type { PluginRun } from '@chatluna/conversations'
+import { diffArrays } from 'diff'
+import type { UserProfileGroup, UserProfileOutcome } from '../user_profile.ts'
+
+const labels = { created: '生成画像', updated: '更新画像', kept: '保留画像', skipped: '跳过', failed: '失败' }
+
+function profileDiff(before: string, after: string) {
+    const sentences = (text: string) => text.split(/(?<=[。！？!?])|\r?\n/u)
+    return diffArrays(sentences(before), sentences(after)).flatMap(change => {
+        const prefix = change.added ? '+ ' : change.removed ? '- ' : '  '
+        return change.value.map(sentence => prefix + sentence)
+    })
+}
+
+export class UserProfileTrace {
+    private readonly sections: string[] = []
+    private readonly counts = { created: 0, updated: 0, kept: 0, skipped: 0, failed: 0 }
+
+    constructor(private readonly run: PluginRun) {}
+
+    skip(label: string, count: number, reason: string) {
+        this.counts.skipped++
+        this.sections.push(`${label} · ${reason}\n关联记忆 ${count} 条 · 本次使用 0 条`)
+    }
+
+    result(group: UserProfileGroup, outcome: UserProfileOutcome) {
+        const change = group.existingProfile ? 'updated' : 'created'
+        const action = outcome.action === 'generated' ? change : outcome.action
+        this.counts[action]++
+        const lines = [
+            `${group.speakerLabel} · ${labels[action]}`,
+            `关联记忆 ${group.matchedEntryCount} 条 · 本次使用 ${group.entries.length} 条`,
+            ...group.entries.map(entry => '- ' + entry.content),
+            '',
+            '原因：' + outcome.reason
+        ]
+        if (outcome.action === 'generated') {
+            if (group.existingProfile) lines.push('画像差异', ...profileDiff(group.existingProfile.content, outcome.content))
+            else lines.push('新增画像', '+ ' + outcome.content)
+        }
+        this.sections.push(lines.join('\n'))
+    }
+
+    finish(error?: string, cancelled = false) {
+        const stats = (Object.keys(labels) as (keyof typeof labels)[])
+            .filter(key => this.counts[key])
+            .map(key => `${labels[key]} ${this.counts[key]} 人`)
+        const header = [`已处理 ${this.sections.length} 人`, ...stats].join(' · ')
+        const summary = [header, ...this.sections].join('\n\n')
+        if (cancelled) return this.run.end({ status: 'skipped', summary: '画像任务已取消\n' + summary })
+        const { failed, skipped } = this.counts
+        if (error !== undefined || failed) {
+            return this.run.end({ status: 'error', summary, error: error ?? `${failed} 人画像处理失败` })
+        }
+        return this.run.end({ status: skipped === this.sections.length ? 'skipped' : 'ok', summary })
+    }
+}

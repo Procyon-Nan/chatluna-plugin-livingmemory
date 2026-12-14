@@ -71,7 +71,7 @@ export class LivingMemoryDreamCoordinator {
         }))
         void this.enqueue(presetId, signal => {
             if (signal.aborted) return trace.run.end({ status: 'skipped', summary: '整理已取消' })
-            return this.runJob(presetId, { mode: 'post-extraction', memoryIds, trace }, signal)
+            return this.runJob(presetId, { mode: 'post-extraction', memoryIds, trace, record }, signal)
         })
     }
 
@@ -110,7 +110,7 @@ export class LivingMemoryDreamCoordinator {
             const result = await this.dream.run(presetId, logger, signal, input)
             if (input.mode === 'post-extraction') {
                 if (signal.aborted) void input.trace.run.end({ status: 'skipped', summary: '整理已取消' })
-                else input.trace.finish(result, input.memoryIds.length)
+                else input.trace.finish(result, input.memoryIds)
             }
             const outcomes = {
                 completed: { event: 'Dream 完成', level: 'info' },

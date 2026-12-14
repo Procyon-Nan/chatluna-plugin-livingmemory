@@ -152,7 +152,12 @@ const runService = async (
             logger,
             options.signal,
             options.postExtraction
-                ? { mode: 'post-extraction', memoryIds: [entries[0].id], trace: new PostExtractionTrace({ async call() {}, async result() {}, async end() {} }) }
+                ? {
+                    mode: 'post-extraction',
+                    memoryIds: [entries[0].id],
+                    trace: new PostExtractionTrace({ async call() {}, async result() {}, async end() {} }),
+                    record: () => { throw new Error('unexpected trace') }
+                }
                 : { mode: 'full' }
         )
         outcome = { result, rounds, profileCalls }

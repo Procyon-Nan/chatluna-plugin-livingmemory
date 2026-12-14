@@ -43,6 +43,8 @@ const createHarness = (
         speakerLabel?: string
         speakerAliases?: string[]
         userProfileMinMemoryCount?: number
+        memories?: MemoryEntryWithSource[]
+        userProfileMemoryLimit?: number
         existingSourceMemoryIds?: string[]
         existingProfileUpdatedAt?: Date
     } = {}
@@ -64,11 +66,10 @@ const createHarness = (
             updatedAt: options.existingProfileUpdatedAt ?? now
         })
     }
+    const memories = options.memories ?? [memory]
     const repository: UserProfileRepository & UserProfileMemoryRepository = {
-        getEntriesWithSources: async () => [memory],
-        listActiveMemorySpeakerLinks: async () => [
-            { speakerKey: '张三', memoryId: memory.id }
-        ],
+        getEntriesWithSources: async () => memories,
+        listActiveMemorySpeakerLinks: async () => memories.map(entry => ({ speakerKey: '张三', memoryId: entry.id })),
         listPresetSpeakers: async () => [
             {
                 id: 'speaker-1',
@@ -106,7 +107,7 @@ const createHarness = (
         {
             mainModel: 'test-model',
             userProfileMinMemoryCount: options.userProfileMinMemoryCount ?? 1,
-            userProfileMemoryLimit: 20
+            userProfileMemoryLimit: options.userProfileMemoryLimit ?? 20
         },
         repository,
         new LivingMemoryLogger(
@@ -121,10 +122,20 @@ const createHarness = (
     )
 
     return {
-        service, existingProfiles, savedProfiles,
+        service, repository, existingProfiles, savedProfiles,
         reviewedProfiles,
         debugMessages,
         invocations,
+        automatic: (responses: unknown[]) => new Promise<{ status: string; summary: string }>(resolve => {
+            pending = [...responses]
+            service.queueGeneration('preset-1', ['张三'], ({ title }) => {
+                assert.equal(title, '用户画像')
+                return {
+                    async call() {}, async result() {},
+                    async end(event) { resolve({ status: event.status, summary: event.summary! }) }
+                }
+            })
+        }),
         run: async (responses: unknown[]) => {
             pending = [...responses]
             const result = await service.regenerate(
@@ -210,6 +221,41 @@ const createProfileCall = (content = profileContent) => ({
 const createKeepCall = () => ({
     action: 'keep',
     reason: '旧画像已涵盖这些记忆'
+})
+
+it('traces only selected memories and the saved profile change', async () => {
+    const h = createHarness({
+        memories: [{ ...memory, id: 'low', importance: 0.1, content: '低优先级记忆' }, memory],
+        userProfileMemoryLimit: 1,
+        existingSourceMemoryIds: []
+    })
+    const { status, summary } = await h.automatic([createProfileCall()])
+    assert.equal(status, 'ok')
+    assert.ok(summary.includes('张三 · 更新画像\n关联记忆 2 条 · 本次使用 1 条\n- ' + memory.content))
+    assert.ok(summary.includes('- 旧画像\n+ ' + profileContent))
+    assert.doesNotMatch(summary + h.invocations[0].prompt, /低优先级记忆/u)
+})
+
+it('preserves model inputs and the user when saving a profile fails', async () => {
+    const h = createHarness()
+    h.repository.replaceUserProfile = async () => { throw new Error('write failed') }
+    const { status, summary } = await h.automatic([createProfileCall()])
+    assert.equal(status, 'error')
+    assert.match(summary, /张三 · 失败.*张三正在准备考试。.*write failed/su)
+})
+
+it('distinguishes skipped profiles, creation, model review and failed decisions', async () => {
+    const below = await createHarness({ userProfileMinMemoryCount: 2 }).automatic([])
+    assert.equal(below.status, 'skipped')
+    assert.match(below.summary, /未达到 2 条记忆的门槛\n关联记忆 1 条 · 本次使用 0 条/u)
+    const current = await createHarness({ existingSourceMemoryIds: [memory.id], existingProfileUpdatedAt: new Date(+now + 1) }).automatic([])
+    assert.match(current.summary, /画像已是最新/u)
+    assert.ok((await createHarness().automatic([createProfileCall()])).summary.includes('新增画像\n+ ' + profileContent))
+    const kept = await createHarness({ existingSourceMemoryIds: [] }).automatic([createKeepCall()])
+    assert.ok(kept.summary.includes(createKeepCall().reason))
+    const failed = await createHarness().automatic(Array(3).fill(createKeepCall()))
+    assert.equal(failed.status, 'error')
+    assert.match(failed.summary, /张三 · 失败/u)
 })
 
 it('passes user profile rules and memory data through prompts', async () => {

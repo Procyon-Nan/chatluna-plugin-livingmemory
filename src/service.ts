@@ -132,14 +132,12 @@ export default class LivingmemoryService extends Service {
             this.mutations,
             this.vectorIndex,
             this.dreamWorker,
-            (presetId, mode, speakerKeys) => {
-                const enabled =
-                    mode === 'post-extraction'
-                        ? this.config.enableUserProfileGeneration
-                        : this.config.enableDreamUserProfileGeneration
-                if (enabled) {
-                    this.userProfiles.queueGeneration(presetId, speakerKeys)
-                }
+            (presetId, input, speakerKeys) => {
+                const enabled = input.mode === 'post-extraction'
+                    ? this.config.enableUserProfileGeneration
+                    : this.config.enableDreamUserProfileGeneration
+                if (!enabled) return
+                this.userProfiles.queueGeneration(presetId, speakerKeys, input.mode === 'post-extraction' ? input.record : undefined)
             },
             this.presetPersona,
             this.searchEngine
@@ -167,7 +165,7 @@ export default class LivingmemoryService extends Service {
                 if (enableAutoDream) {
                     this.dreamCoordinator.queueAfterExtraction(presetId, memoryIds, record)
                 } else if (this.config.enableUserProfileGeneration) {
-                    this.userProfiles.queueGeneration(presetId, speakerKeys)
+                    this.userProfiles.queueGeneration(presetId, speakerKeys, record)
                 }
             }
         )

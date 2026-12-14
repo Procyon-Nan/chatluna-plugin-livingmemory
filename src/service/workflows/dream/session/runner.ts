@@ -94,7 +94,6 @@ export async function runDreamSession(input: DreamSessionRunInput) {
             speakers = refreshed.speakers
         }
         const batch = state.currentBatch!
-        state.trace?.beginGroup(batch.entries)
         recordDreamSpeakers(
             state,
             batch.entries.flatMap((entry) => entry.speakerKeys)
@@ -105,6 +104,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         const modelEntries = await withModelMemoryIds(input.repository, input.presetId, entries)
         signal?.throwIfAborted()
         history.startBatch(buildDreamMemoryBatchPrompt(modelEntries, speakers))
+        state.trace?.beginGroup(batch.entries)
         logger.diagnosticSummary((fields) => ({
             event: 'Dream 批次开始',
             detail: `${formatLogScope(fields)}; 批次：${batch.id}; 总批次：${state.batches.length}; 记忆：${batch.entries.length} 条`
@@ -136,6 +136,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
                 detail: `${formatLogScope(fields)}; 批次：${batch.id}; 轮次：${round}; 已处理：${batch.entries.length - pendingAfter.length}/${batch.entries.length} 条; 连续无有效操作：${ineffectiveRounds} 轮`
             }))
             if (pendingAfter.length === 0) {
+                state.trace?.endGroup()
                 logger.summary(
                     'Dream 批次完成',
                     `${formatLogScope({ presetId: input.presetId })}; 批次：${batch.id}; 处理记忆：${batch.entries.length} 条; 轮次：${round}; 耗时：${((performance.now() - batchStartedAt) / 1000).toFixed(3)} 秒`
@@ -151,6 +152,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
                         ? '连续 3 轮无有效操作'
                         : '达到每批 60 轮上限'
                 recordSkippedDreamBatch(state, reason)
+                state.trace?.endGroup(`跳过剩余 ${pendingAfter.length} 条（${reason}）`)
                 feedback += `\n${reason}，跳过本批剩余记忆并进入下一批。`
                 logger.summary(
                     'Dream 跳过批次剩余记忆',

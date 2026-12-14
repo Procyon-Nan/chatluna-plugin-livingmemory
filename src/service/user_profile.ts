@@ -11,7 +11,9 @@ import type {
     UserProfileMemoryRepository,
     UserProfileRepository
 } from '../contracts/workflows.ts'
-import { resolvePresetAssistantLabel } from './memory/helpers.ts'
+import { resolvePresetAssistantLabel, type ExtractionRecorder } from './memory/helpers.ts'
+import { UserProfileTrace } from './workflows/user_profile_trace.ts'
+import { toError } from './shared/utils.ts'
 import { userProfileResultTool } from './prompts/memory_tools.ts'
 import { buildUserProfilePrompts } from './prompts/user_profile.ts'
 import { invokeStructuredOutput } from './workflows/structured_output.ts'
@@ -39,7 +41,7 @@ export interface UserProfileGenerationResult {
     detail: string
 }
 
-interface UserProfileGroup {
+export interface UserProfileGroup {
     speakerKey: string
     speakerLabel: string
     entries: MemoryEntryWithSource[]
@@ -47,10 +49,9 @@ interface UserProfileGroup {
     existingProfile?: UserProfileRecord
 }
 
-type UserProfileMemoryGroup = Pick<
-    UserProfileGroup,
-    'speakerKey' | 'entries' | 'matchedEntryCount'
->
+export type UserProfileOutcome =
+    | { action: 'generated'; reason: string; content: string }
+    | { action: 'kept' | 'failed'; reason: string }
 
 /** 送入画像的记忆优先级：重要度降序，同重要度取更新更晚者。 */
 const compareEntriesByProfilePriority = (
@@ -75,7 +76,7 @@ export class LivingMemoryUserProfileService {
     async regenerate(
         presetId: string,
         speakerKeys?: string[],
-        options: { force?: boolean } = {}
+        options: { force?: boolean; trace?: UserProfileTrace | undefined } = {}
     ): Promise<UserProfileGenerationResult> {
         return this.tasks.run(presetId, signal => this.queue.run(presetId, async () => {
             signal.throwIfAborted()
@@ -87,7 +88,8 @@ export class LivingMemoryUserProfileService {
                 presetId,
                 speakerKeys,
                 signal,
-                options.force === true
+                options.force === true,
+                options.trace
             )
             this.logger.diagnosticSummary(() => ({
                 event: '人物画像生成结束',
@@ -97,9 +99,13 @@ export class LivingMemoryUserProfileService {
         }))
     }
 
-    queueGeneration(presetId: string, speakerKeys?: string[]) {
+    queueGeneration(presetId: string, speakerKeys?: string[], record?: ExtractionRecorder) {
         if (this.tasks.blocked(presetId)) return
-        void this.regenerate(presetId, speakerKeys).catch((error) => {
+        const trace = record && new UserProfileTrace(record({ title: '用户画像' }))
+        void this.regenerate(presetId, speakerKeys, { trace }).then(() => {
+            void trace?.finish()
+        }, error => {
+            void trace?.finish(toError(error).message, this.tasks.blocked(presetId))
             this.logger.summary(
                 '人物画像生成失败',
                 `预设：${presetId}`,
@@ -117,45 +123,38 @@ export class LivingMemoryUserProfileService {
         presetId: string,
         speakerKeys: string[] | undefined,
         signal: AbortSignal,
-        force: boolean
+        force: boolean,
+        trace?: UserProfileTrace
     ): Promise<UserProfileGenerationResult> {
         const runLogger = this.logger.with({ presetId })
         const speakers = await this.repository.listPresetSpeakers(presetId)
-        const memoryGroups = await this.loadEligibleMemoryGroups(
-            presetId,
-            normalizeSpeakerKeys(
-                speakerKeys ?? speakers.map((speaker) => speaker.speakerKey)
-            )
-        )
-        if (memoryGroups.length === 0) {
-            return {
-                generated: 0,
-                detail: `关联记忆尚未达到门槛：每人 ${this.config.userProfileMinMemoryCount} 条`
-            }
-        }
-
-        const speakerByKey = new Map(
-            speakers
-                .filter(
-                    (speaker) =>
-                        speaker.speakerId != null && speaker.platform != null
-                )
-                .map((speaker) => [speaker.speakerKey, speaker] as const)
-        )
+        const speakerByKey = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
+        const keys = normalizeSpeakerKeys(speakerKeys ?? [...speakerByKey.keys()])
+        const memoryGroups = await this.loadMemoryGroups(presetId, keys)
         const profileGroups: UserProfileGroup[] = []
-        for (const group of memoryGroups) {
-            const speaker = speakerByKey.get(group.speakerKey)
-            if (speaker != null) {
-                profileGroups.push({
-                    ...group,
-                    speakerLabel: speaker.speakerLabel
-                })
+        const minimum = this.config.userProfileMinMemoryCount
+        for (const speakerKey of keys) {
+            const speaker = speakerByKey.get(speakerKey)
+            const entries = memoryGroups.get(speakerKey) ?? []
+            if (speaker?.speakerId == null || speaker.platform == null) {
+                trace?.skip(speaker?.speakerLabel ?? speakerKey, entries.length, '缺少平台用户信息')
+                continue
             }
+            if (entries.length < minimum) {
+                trace?.skip(speaker.speakerLabel, entries.length, `未达到 ${minimum} 条记忆的门槛`)
+                continue
+            }
+            profileGroups.push({
+                speakerKey,
+                speakerLabel: speaker.speakerLabel,
+                matchedEntryCount: entries.length,
+                entries: entries.sort(compareEntriesByProfilePriority).slice(0, this.config.userProfileMemoryLimit)
+            })
         }
         if (profileGroups.length === 0) {
             return {
                 generated: 0,
-                detail: '符合条件的用户：0 人'
+                detail: `符合条件的用户：0 人，每人至少需要 ${minimum} 条关联记忆`
             }
         }
 
@@ -167,13 +166,13 @@ export class LivingMemoryUserProfileService {
         const existingProfileByKey = new Map(
             existingProfiles.map(profile => [profile.speakerKey, profile])
         )
+        const pendingGroups: UserProfileGroup[] = []
         for (const group of profileGroups) {
             const existing = existingProfileByKey.get(group.speakerKey)
             if (existing) group.existingProfile = existing
+            if (force || !this.isProfileUpToDate(group)) pendingGroups.push(group)
+            else trace?.skip(group.speakerLabel, group.matchedEntryCount, '画像已是最新')
         }
-        const pendingGroups = profileGroups.filter(
-            (group) => force || !this.isProfileUpToDate(group)
-        )
         if (pendingGroups.length === 0) {
             return {
                 generated: 0,
@@ -181,6 +180,10 @@ export class LivingMemoryUserProfileService {
             }
         }
 
+        pendingGroups.sort((left, right) =>
+            right.matchedEntryCount - left.matchedEntryCount ||
+            this.latestTimestamp(right.entries) - this.latestTimestamp(left.entries)
+        )
         const assistantLabel = resolvePresetAssistantLabel(this.ctx, presetId)
         // 主模型不可用时整次生成失败，不逐个说话者记录失败。
         await this.ctx.ai.chat(this.config.mainModel).bind()
@@ -191,7 +194,7 @@ export class LivingMemoryUserProfileService {
             (sum, group) => sum + group.matchedEntryCount,
             0
         )
-        const selectedEntryCount = profileGroups.reduce(
+        const selectedEntryCount = pendingGroups.reduce(
             (sum, group) => sum + group.entries.length,
             0
         )
@@ -199,18 +202,20 @@ export class LivingMemoryUserProfileService {
 
         for (const group of pendingGroups) {
             signal.throwIfAborted()
-            const outcome = await this.generateProfileForGroup(
-                presetId,
-                group,
-                assistantLabel,
-                presetPrompt,
-                runLogger.with({
-                    speaker: group.speakerLabel,
-                    speakerKey: group.speakerKey
-                }),
-                signal
-            )
-            counts[outcome]++
+            let outcome: UserProfileOutcome
+            try {
+                outcome = await this.generateProfileForGroup(
+                    presetId, group, assistantLabel, presetPrompt,
+                    runLogger.with({ speaker: group.speakerLabel, speakerKey: group.speakerKey }),
+                    signal
+                )
+            } catch (error) {
+                signal.throwIfAborted()
+                trace?.result(group, { action: 'failed', reason: toError(error).message })
+                throw error
+            }
+            counts[outcome.action]++
+            trace?.result(group, outcome)
         }
 
         return {
@@ -230,14 +235,14 @@ export class LivingMemoryUserProfileService {
     }
 
     /**
-     * 取出达到最低记忆数量的用户及其活跃记忆。门槛只按实际读取到的活跃记忆数
+     * 按用户收集活跃记忆。门槛只按实际读取到的活跃记忆数
      * 判定：关联索引与记忆读取是两次查询，索引行可能指向期间已归档或已删除的
      * 记忆，索引行数不能代表送入模型的记忆条数。
      */
-    private async loadEligibleMemoryGroups(
+    private async loadMemoryGroups(
         presetId: string,
         speakerKeys: string[]
-    ): Promise<UserProfileMemoryGroup[]> {
+    ) {
         const links = await this.repository.listActiveMemorySpeakerLinks(
             presetId,
             speakerKeys
@@ -266,24 +271,7 @@ export class LivingMemoryUserProfileService {
             }
         }
 
-        return [...entriesBySpeakerKey]
-            .filter(
-                ([, entries]) =>
-                    entries.length >= this.config.userProfileMinMemoryCount
-            )
-            .map(([speakerKey, entries]) => ({
-                speakerKey,
-                entries: entries
-                    .sort(compareEntriesByProfilePriority)
-                    .slice(0, this.config.userProfileMemoryLimit),
-                matchedEntryCount: entries.length
-            }))
-            .sort(
-                (left, right) =>
-                    right.matchedEntryCount - left.matchedEntryCount ||
-                    this.latestTimestamp(right.entries) -
-                        this.latestTimestamp(left.entries)
-            )
+        return entriesBySpeakerKey
     }
 
     private latestTimestamp(entries: MemoryEntryWithSource[]) {
@@ -305,11 +293,6 @@ export class LivingMemoryUserProfileService {
         )
     }
 
-    /**
-     * 生成并写入单个说话者的画像。返回结果区分：generated 表示已改写画像，
-     * kept 表示模型判断已有画像无需变更、只记下本次审阅的输入，failed 表示
-     * 模型调用或结构化校验失败时记录该用户的失败原因。
-     */
     private async generateProfileForGroup(
         presetId: string,
         group: UserProfileGroup,
@@ -317,7 +300,7 @@ export class LivingMemoryUserProfileService {
         presetPrompt: string,
         logger: LivingMemoryLogger,
         signal: AbortSignal
-    ): Promise<'generated' | 'kept' | 'failed'> {
+    ): Promise<UserProfileOutcome> {
         const prompts = buildUserProfilePrompts({
             assistantLabel,
             presetPrompt,
@@ -351,7 +334,7 @@ export class LivingMemoryUserProfileService {
                 'warn',
                 error
             )
-            return 'failed'
+            return { action: 'failed', reason: error.message }
         }
 
         if (structuredResult.parseError !== null) {
@@ -361,7 +344,7 @@ export class LivingMemoryUserProfileService {
                     `${formatLogScope(fields)}; 人物：${group.speakerLabel}; 原因：${structuredResult.parseError}`,
                 'warn'
             )
-            return 'failed'
+            return { action: 'failed', reason: structuredResult.parseError }
         }
 
         signal.throwIfAborted()
@@ -378,20 +361,21 @@ export class LivingMemoryUserProfileService {
                 event: '人物画像保持原样',
                 detail: `${formatLogScope(fields)}; 用户：${group.speakerLabel}; 原因：${decision.reason}`
             }))
-            return 'kept'
+            return { action: 'kept', reason: decision.reason }
         }
 
+        const content = decision.content!.replace(/\s+/gu, ' ')
         await this.repository.replaceUserProfile(presetId, {
             speakerKey: group.speakerKey,
             speakerLabel: group.speakerLabel,
-            content: decision.content!.replace(/\s+/gu, ' '),
+            content,
             sourceMemoryIds
         })
         logger.diagnosticSummary((fields) => ({
             event: '人物画像已更新',
             detail: `${formatLogScope(fields)}; 用户：${group.speakerLabel}; 原因：${decision.reason}`
         }))
-        return 'generated'
+        return { action: 'generated', reason: decision.reason, content }
     }
 
     async renderForSpeakers(presetId: string, speakerKeys: string[]) {

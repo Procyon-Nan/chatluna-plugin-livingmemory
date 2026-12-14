@@ -129,11 +129,29 @@ it('shows changes in order, including edits to an earlier merge result', () => {
         async call() {}, async result() {},
         async end(event) { summary = event.summary! }
     })
+    trace.setSeeds(['a', 'd', 'e'].map(id => createMemoryEntry(id)))
     trace.beginGroup([createMemoryEntry('a'), createMemoryEntry('b')])
     trace.change('合并记忆', ['a', 'b'], [{ id: 'c', content: '合并结果' }])
     trace.change('更新记忆', ['c'], [{ id: 'c', content: '更新结果' }])
-    trace.finish({ ...createDreamRunResult(), merged: 1, updated: 1 }, 1)
+    trace.endGroup()
+    trace.beginGroup([createMemoryEntry('d'), createMemoryEntry('f')])
+    trace.endGroup()
+    trace.finish({ ...createDreamRunResult(), merged: 1, updated: 1, untouchedSeedIds: ['e'] }, ['a', 'd', 'e'])
+    assert.ok(summary.includes('新记忆 3 条 · 分组 2 组 · 未整理 1 条'))
+    assert.ok(summary.includes('第 1 组 · 2 条记忆\n新记忆\n- content-a\n关联记忆\n- content-b\n\n合并记忆'))
     assert.ok(summary.includes('合并记忆\n- content-a\n- content-b\n+ 合并结果\n\n更新记忆\n- 合并结果\n+ 更新结果'))
+    assert.ok(summary.endsWith('第 2 组 · 2 条记忆\n新记忆\n- content-d\n关联记忆\n- content-f\n\n整理结果 · 全部保留\n\n未参与整理 · 1 条\n- content-e'))
+})
+
+it('lists seeds that never started when planning fails', () => {
+    let summary = ''
+    const trace = new PostExtractionTrace({
+        async call() {}, async result() {},
+        async end(event) { summary = event.summary! }
+    })
+    trace.setSeeds([createMemoryEntry('a')])
+    trace.finish({ ...createDreamRunResult(), status: 'failed', error: 'search failed' }, ['a'])
+    assert.ok(summary.endsWith('未参与整理 · 1 条\n- content-a'))
 })
 
 it('runs post-extraction Dream tasks in FIFO order', async () => {

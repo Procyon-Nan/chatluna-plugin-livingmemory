@@ -1,11 +1,9 @@
 import type { MemoryIdSource } from '../../memory/model_ids.ts'
+import type { LivingMemoryRepository } from '../../persistence/repository.ts'
 import type { Context } from 'cordis'
 import type {} from '@chatluna/ai-runtime'
 import type { PresetPersonaResolver } from '../../../contracts/memory.ts'
-import type {
-    DreamMemoryEntryRecord,
-    LivingMemoryConfig
-} from '../../../contracts/workflows.ts'
+import type { LivingMemoryConfig } from '../../../contracts/workflows.ts'
 import type { DreamVectorProvider } from '../../../contracts/vector_index.ts'
 import type { LivingMemoryMutationService } from '../../app/mutation_service.ts'
 import type { LivingMemoryLogger } from '../../logging/logger.ts'
@@ -29,20 +27,10 @@ import { createDreamSessionTools } from './session/tools.ts'
 import { runDreamSession } from './session/runner.ts'
 import { dreamCompressionThreshold } from './session/history.ts'
 
-interface DreamRepository extends MemoryIdSource {
-    listPresetSpeakers(presetId: string): Promise<
-        Awaited<
-            ReturnType<LivingMemoryMutationService['ensurePresetSpeakersCoverage']>
-        >
-    >
-    listDreamEntriesByPreset(
-        presetId: string
-    ): Promise<DreamMemoryEntryRecord[]>
-    getEntriesByPresetAndIds(
-        presetId: string,
-        ids: string[]
-    ): Promise<{ id: string; status: string; speakerKeys: string[] }[]>
-}
+type DreamRepository = MemoryIdSource & Pick<
+    LivingMemoryRepository,
+    'listPresetSpeakers' | 'getEntriesByPresetAndIds' | 'listDreamEntriesByPreset'
+>
 
 type DreamMutations = Pick<
     LivingMemoryMutationService,
@@ -72,7 +60,7 @@ export class LivingMemoryDreamService {
         worker: DreamWorkerRunner,
         private readonly onOrganized: (
             presetId: string,
-            mode: DreamRunInput['mode'],
+            input: DreamRunInput,
             speakerKeys?: string[]
         ) => void,
         private readonly presetPersona: PresetPersonaResolver,
@@ -104,6 +92,7 @@ export class LivingMemoryDreamService {
                     presetId,
                     input.memoryIds
                 )
+                input.trace.setSeeds(seeds)
                 state.involvedSpeakerKeys = new Set(
                     seeds
                         .filter((entry) => entry.status === 'active')
@@ -112,8 +101,8 @@ export class LivingMemoryDreamService {
                 const plan = await buildPostExtractionDreamBatches(
                     presetId,
                     input.memoryIds,
-                    seeds as never,
-                    this.repository as never,
+                    seeds,
+                    this.repository,
                     this.search,
                     signal
                 )
@@ -175,7 +164,7 @@ export class LivingMemoryDreamService {
                                   refreshPostExtractionDreamBatch(
                                       presetId,
                                       batch,
-                                      this.repository as never
+                                      this.repository
                                   )
                             : undefined
                 })
@@ -200,7 +189,7 @@ export class LivingMemoryDreamService {
         if (error === undefined) {
             this.onOrganized(
                 presetId,
-                input.mode,
+                input,
                 state.involvedSpeakerKeys === undefined
                     ? undefined
                     : [...state.involvedSpeakerKeys]

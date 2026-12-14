@@ -1,4 +1,5 @@
 import type { PostExtractionTrace } from './post_extraction_trace.ts'
+import type { ExtractionRecorder } from '../../memory/helpers.ts'
 import type { DreamMemoryEntryRecord } from '../../../contracts/workflows.ts'
 
 export interface DreamBatch {
@@ -9,7 +10,7 @@ export interface DreamBatch {
 
 export type DreamRunInput =
     | { mode: 'full' }
-    | { mode: 'post-extraction'; memoryIds: string[]; trace: PostExtractionTrace }
+    | { mode: 'post-extraction'; memoryIds: string[]; trace: PostExtractionTrace; record: ExtractionRecorder }
 
 export interface DreamOperationStats {
     kept: number
