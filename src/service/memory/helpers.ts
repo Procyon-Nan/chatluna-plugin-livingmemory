@@ -1,10 +1,14 @@
+import type { PluginRun, PluginRunInfo } from '@chatluna/conversations'
 import type { Context } from 'cordis'
 import type {} from '@chatluna/preset'
 import { isCustomConversation, type RouteSettings } from '../../routing.ts'
 import type { MemoryScope, SnapshotScope } from '../../contracts/memory.ts'
 import type { ChatHistoryEntry } from '../chat_history.ts'
 
+export type ExtractionRecorder = (info: PluginRunInfo) => PluginRun
+
 export interface QueueExtractionOptions {
+    trigger: { observed: boolean; record: ExtractionRecorder }
     routeId?: string | undefined
     windowMessages: number
     enableAutoDream: boolean

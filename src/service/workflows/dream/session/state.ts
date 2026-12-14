@@ -1,3 +1,4 @@
+import type { PostExtractionTrace } from '../post_extraction_trace.ts'
 import type {
     DreamBatch,
     DreamOperationStats
@@ -12,6 +13,7 @@ interface DreamBatchCoverage {
 
 export interface DreamSessionState {
     mode: 'full' | 'post-extraction'
+    trace?: PostExtractionTrace
     completedBatches: DreamBatchCoverage[]
     untouchedSeedIds: string[]
     involvedSpeakerKeys?: Set<string>

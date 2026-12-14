@@ -99,6 +99,7 @@ export class LivingMemoryDreamService {
                     input.memoryIds,
                     'post-extraction'
                 )
+                state.trace = input.trace
                 const seeds = await this.repository.getEntriesByPresetAndIds(
                     presetId,
                     input.memoryIds

@@ -80,6 +80,7 @@ export const createDreamSessionTools = ({
                         toAttributedMemory(memory, speakerKeysOf(memory))
                     )
                 )
+                state.trace?.change('拆分记忆', [sourceId], result.memories)
                 recordDreamOperation(state, [sourceId], 'split')
                 for (const memory of result.memories) {
                     recordDreamSpeakers(state, memory.speakerKeys)
@@ -103,6 +104,7 @@ export const createDreamSessionTools = ({
                     mutations.updateActiveMemory(presetId, id, toAttributedMemory(input.memory, speakerKeys)), warnings, '更新'
                 )
                 if (record === null) throw missingMemory(input.memoryId)
+                state.trace?.change('更新记忆', [id], [{ id, content: record?.content ?? input.memory.content }])
                 recordDreamOperation(state, [id], 'updated')
                 recordDreamSpeakers(state, record?.speakerKeys ?? speakerKeys)
                 return { memoryId: display(id), updated: true, warnings }
@@ -122,6 +124,7 @@ export const createDreamSessionTools = ({
                     ids,
                     toAttributedMemory(input.memory, speakerKeysOf(input.memory))
                 )
+                state.trace?.change('合并记忆', ids, [result.memory])
                 recordDreamOperation(state, ids, 'merged')
                 recordDreamSpeakers(state, result.memory.speakerKeys)
                 state.availableMemoryIds.add(result.memory.id)
@@ -137,6 +140,7 @@ export const createDreamSessionTools = ({
                 const warnings: string[] = []
                 const result = await withIndexWarning(mutations.archiveActiveMemories(presetId, [id]), warnings, '归档')
                 if (result?.archived === 0) throw missingMemory(input.memoryId)
+                state.trace?.change('归档记忆', [id], [])
                 recordDreamOperation(state, [id], 'archived')
                 return { memoryId: display(id), deleted: true, warnings }
             }

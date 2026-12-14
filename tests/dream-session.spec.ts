@@ -1,3 +1,4 @@
+import { PostExtractionTrace } from '../src/service/workflows/dream/post_extraction_trace.ts'
 import assert from 'node:assert/strict'
 import { getEventListeners } from 'node:events'
 import { estimateMessageTokens } from '@chatluna/utils'
@@ -183,6 +184,26 @@ const userTexts = (request: ChatRequest | undefined) =>
                 .map((block) => (block.type === 'text' ? block.text : ''))
                 .join('')
         )
+
+it('pairs every post-extraction tool result across groups and repeated model call IDs', async () => {
+    const run = createRun({
+        mode: 'post-extraction',
+        batches: [['a', 'b'], ['c']],
+        respond: (_, index) => index === 1
+            ? callFold(check(['a'], 'same'), check(['b'], 'same'))
+            : callFold(check(['c'], 'same'))
+    })
+    const calls: string[] = []
+    const results: string[] = []
+    run.state.trace = new PostExtractionTrace({
+        async call(input) { calls.push(input.id) },
+        async result(id) { results.push(id) },
+        async end() {}
+    })
+    await run.run()
+    assert.equal(new Set(calls).size, 3)
+    assert.deepEqual(results, calls)
+})
 
 it('drives the dream conversation with stable prefixes and paired tools', async () => {
     const run = createRun({

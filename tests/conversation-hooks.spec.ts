@@ -1,3 +1,4 @@
+import type { QueueExtractionOptions } from '../src/service/memory/helpers.ts'
 import assert from 'node:assert/strict'
 import { Context } from 'cordis'
 import Routing from '@chatluna/routing'
@@ -42,6 +43,7 @@ function createHarness(config: {
     const framework = new FrameworkHistoryFixture(config.conversationKey)
     const listeners = new Map<string, ((payload: any) => unknown)[]>()
     const recalls: { scope: ChatHistoryScope; history: LivingMemoryTranscriptMessage[]; position: number }[] = []
+    const triggers: QueueExtractionOptions['trigger'][] = []
     const extractions: { scope: ChatHistoryScope; boundary: number; eligible?: number }[] = []
     const cleared: string[] = []
     const profiles: string[][] = []
@@ -71,6 +73,7 @@ function createHarness(config: {
         },
         presets: { get: () => ({ name: '所长' }) },
         conversations: {
+            anchor: async (_key: string, { observed }: { observed: string }) => ({ sessionId, observed, seq: 17 }),
             record(anchor: RunAnchor, info: PluginRunInfo) {
                 const row: (typeof records)[number] = { anchor, info }
                 records.push(row)
@@ -100,9 +103,10 @@ function createHarness(config: {
             clearByConversation: (key: string) => cleared.push(key)
         } as never,
         extraction: {
-            queue: async (scope: ChatHistoryScope, _options: unknown,
+            queue: async (scope: ChatHistoryScope, options: QueueExtractionOptions,
                 boundary: number, eligible?: number) => {
                 order.push('extract')
+                triggers.push(options.trigger)
                 extractions.push({ scope, boundary, eligible })
             },
             clearByConversation: () => {}
@@ -142,7 +146,7 @@ function createHarness(config: {
         admit(agent, turn, ...batch)
     }
     return {
-        framework, hooks, recalls, profiles, records, extractions, cleared, order, dispose, agent, user, admit,
+        framework, hooks, recalls, profiles, records, triggers, extractions, cleared, order, dispose, agent, user, admit,
         dispatch: (agent: Agent, turn: number, messages: ChatMessage[], wire: AgentDispatchEvent['params']['messages'] = messages) =>
             emit('chatluna/agent-dispatch', { agent, turn, request: { messages }, params: { messages: wire } }),
         info: captured.info,
@@ -494,6 +498,8 @@ describe('LivingMemoryConversationHooks', () => {
         await harness.observed(60, 'second answer', { self: true })
         await harness.turn(replacement)
         assert.equal(harness.extractions[1].boundary, 0)
+        await harness.triggers[0].record({ title: '记忆提取' }).end({ status: 'ok' })
+        assert.deepEqual(harness.records.at(-1)!.anchor, { sessionId: 'session-1', turn: 1 })
         assert.equal(harness.cleared.length, 0)
     })
 
@@ -549,6 +555,11 @@ describe('LivingMemoryConversationHooks', () => {
         await harness.observed(30, 'first overheard')
         await harness.observed(50, 'second overheard')
         assert.deepEqual(harness.extractions.map((call) => call.boundary), [0, 0])
+        assert.equal(harness.records.length, 0)
+        const { record } = harness.triggers[1]
+        await record({ title: '记忆提取' }).end({ status: 'ok' })
+        await record({ title: '提取后整理' }).end({ status: 'ok' })
+        assert.deepEqual(harness.records.map(row => row.anchor), Array(2).fill({ sessionId: 'session-1', observed: 'route:m-50', seq: 17 }))
         assert.equal(harness.recalls.length, 0)
     })
 

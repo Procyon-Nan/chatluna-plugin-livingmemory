@@ -24,6 +24,7 @@ export type LivingMemoryToolLoopOptions = {
     | { stage: 'recall'; input: string; trace: PluginRun; signal: AbortSignal }
     | {
         stage: 'dream'
+        trace: PluginRun | undefined
         history: LivingMemoryChatHistory
         signal?: AbortSignal
         prepareMessages(): Promise<readonly ChatSpecMessage[]>
@@ -39,6 +40,7 @@ const multipleToolCallsMessage =
 
 /** 维护内部工作流的模型和工具历史，由调用方决定按单轮推进还是等待收尾工具。 */
 export class LivingMemoryToolLoop {
+    private callNumber = 0
     private readonly history: LivingMemoryChatHistory
     private readonly log: ModelCallLogs
     private readonly specs: { name: string; description: string; parameters: JsonSchemaNode }[]
@@ -112,7 +114,7 @@ export class LivingMemoryToolLoop {
         const successfulTools: string[] = []
         for (const call of fold.toolCalls) {
             signal?.throwIfAborted()
-            const outcome = await this.runTool(call, step)
+            const outcome = await this.runTool(call)
             this.options.logger.diagnosticSummary(fields => ({
                 event: `${modelStageLabels[this.options.stage]}工具结果`,
                 detail: `${formatLogScope(fields)}; 调用序号：${step}; 工具：${call.toolName}`,
@@ -135,12 +137,11 @@ export class LivingMemoryToolLoop {
         return successfulTools
     }
 
-    private async runTool(call: ChatToolCallBlock, step: number) {
+    private async runTool(call: ChatToolCallBlock) {
         const tool = this.toolsByName.get(call.toolName)
-        if (this.options.stage === 'dream') return runLivingMemoryToolCall(tool, call)
-
         const { trace } = this.options
-        const id = String(step)
+        if (!trace) return runLivingMemoryToolCall(tool, call)
+        const id = String(++this.callNumber)
         void trace.call({ id, name: call.toolName, input: call.input })
         try {
             const outcome = await runLivingMemoryToolCall(tool, call)

@@ -72,6 +72,7 @@ livingmemory/
 │   │       ├── extraction/     # 自动提取协调器与提取器
 │   │       ├── recall/         # 召回协调器、代理式召回与混合检索
 │   │       └── dream/          # Dream 协调器、聚类、语义图谱、会话与 Worker
+│   │           ├── post_extraction_trace.ts  # 提取后整理的操作差异与轨迹摘要
 │   │           ├── semantic/   # 语义图谱的候选、二分、细化与校验
 │   │           ├── session/    # Dream 会话：批次状态、历史压缩、会话工具
 │   │           └── worker/     # 语义分组 Worker 的客户端、协议与入口

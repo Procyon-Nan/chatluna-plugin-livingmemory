@@ -163,9 +163,9 @@ export default class LivingmemoryService extends Service {
             new LivingMemoryExtractor(ctx, config.mainModel),
             this.presetPersona,
             this.logger,
-            (presetId, memoryIds, speakerKeys, enableAutoDream) => {
+            (presetId, memoryIds, speakerKeys, enableAutoDream, record) => {
                 if (enableAutoDream) {
-                    this.dreamCoordinator.queueAfterExtraction(presetId, memoryIds)
+                    this.dreamCoordinator.queueAfterExtraction(presetId, memoryIds, record)
                 } else if (this.config.enableUserProfileGeneration) {
                     this.userProfiles.queueGeneration(presetId, speakerKeys)
                 }

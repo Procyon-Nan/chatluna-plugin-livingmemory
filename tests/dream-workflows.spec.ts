@@ -1,3 +1,4 @@
+import { PostExtractionTrace } from '../src/service/workflows/dream/post_extraction_trace.ts'
 import assert from 'node:assert/strict'
 import type { Context } from 'cordis'
 import type { ChatBlock, ChatSpecMessage, ChatToolCallBlock } from '@chatluna/message'
@@ -151,7 +152,7 @@ const runService = async (
             logger,
             options.signal,
             options.postExtraction
-                ? { mode: 'post-extraction', memoryIds: [entries[0].id] }
+                ? { mode: 'post-extraction', memoryIds: [entries[0].id], trace: new PostExtractionTrace({ async call() {}, async result() {}, async end() {} }) }
                 : { mode: 'full' }
         )
         outcome = { result, rounds, profileCalls }

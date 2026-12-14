@@ -1,7 +1,10 @@
+import type { PluginRun } from '@chatluna/conversations'
+import type { MemoryEntryRecord, MemorySpeaker } from '../../../contracts/memory.ts'
+import { toError } from '../../shared/utils.ts'
 import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryExtractor } from './extractor.ts'
 import type { LivingMemoryMessageFormatter } from '../../transcript/message_formatter.ts'
-import { type QueueExtractionOptions, memorySourceId, scopeKey } from '../../memory/helpers.ts'
+import { type ExtractionRecorder, type QueueExtractionOptions, memorySourceId, scopeKey } from '../../memory/helpers.ts'
 import type { ExtractionMemoryWriter } from '../../../contracts/workflows.ts'
 import type {
     LivingMemoryTranscriptMessage,
@@ -37,6 +40,7 @@ interface ExtractionScopeState {
     }
     /** 当前块连续失败次数；达到上限后放弃该块（推进游标、续排后续块）。 */
     failStreak: number
+    lastReported?: QueueExtractionOptions
 }
 
 const EXTRACTION_FAIL_STREAK_LIMIT = 3
@@ -207,7 +211,8 @@ export class LivingMemoryExtractionCoordinator {
             presetId: string,
             memoryIds: string[],
             speakerKeys: string[],
-            enableAutoDream: boolean
+            enableAutoDream: boolean,
+            record: ExtractionRecorder
         ) => void
     ) {}
 
@@ -244,7 +249,8 @@ export class LivingMemoryExtractionCoordinator {
         }
         const head = eligiblePosition ?? await this.messageLog.head(scope)
         if (this.tasks.blocked(scope.presetId) || this.stateByScope.get(key) !== state) return
-        state.eligiblePosition = Math.max(state.eligiblePosition, head)
+        if (head < state.eligiblePosition) return
+        state.eligiblePosition = head
         state.requested = true
         state.scope = scope
         state.options = options
@@ -373,6 +379,11 @@ export class LivingMemoryExtractionCoordinator {
             signal.throwIfAborted()
             if (this.stateByScope.get(scopeKey(scope, options.routeId)) !== state) return false
             if ((firstChunk || options.includeOverheard) && entries.length < options.windowMessages) {
+                if (!options.trigger.observed && state.lastReported !== options) {
+                    const summary = `等待提取 · ${entries.length}/${options.windowMessages} 条`
+                    void options.trigger.record({ title: '记忆提取 · ' + summary }).end({ status: 'skipped', summary })
+                    state.lastReported = options
+                }
                 runLogger.diagnosticSummary(() => ({
                     event: '等待记忆提取',
                     detail: `${formatLogScope(scope)}; 消息提取阈值：${entries.length}/${options.windowMessages} 条`
@@ -386,31 +397,52 @@ export class LivingMemoryExtractionCoordinator {
         const batch = state.chunk
         const chunk = batch.entries
         const messages = toHistoryTranscriptMessages(batch.scope, chunk)
+        state.lastReported = batch.options
+        const title = state.failStreak ? '记忆提取 · 重试 ' + state.failStreak : '记忆提取'
+        const trace = batch.options.trigger.record({ title })
+        let saved: MemoryEntryRecord[] = []
         try {
             if (messages.length > 0) {
                 const header = await batch.options.formatTranscriptHeader(chunk)
-                const consumed = await this.run(batch.scope, messages, header, batch.options, runLogger, signal)
-                if (!consumed) return false
+                const result = await this.run(batch.scope, messages, header, batch.options, runLogger, signal, trace)
+                if (result === false) return false
+                saved = result
             } else {
+                void trace.end({ status: 'skipped', summary: '本批消息转写为空' })
                 runLogger.diagnosticSummary(() => ({
                     event: '跳过记忆提取',
                     detail: `${formatLogScope(scope)}; 原因：本批消息转写为空`
                 }))
             }
-            state.cursorPosition = chunk[chunk.length - 1].position
-            state.failStreak = 0
-            delete state.chunk
-            return true
         } catch (error) {
-            // 取消不是提取失败：不计失败次数、不推进游标。
-            signal.throwIfAborted()
-            return this.handleChunkFailure(
-                state,
-                chunk,
-                error,
-                runLogger
-            )
+            if (signal.aborted) {
+                void trace.end({ status: 'skipped', summary: '提取已取消' })
+                throw error
+            }
+            const abandoned = this.handleChunkFailure(state, chunk, error, runLogger)
+            const summary = abandoned ? '提取失败，已跳过本批' : '提取失败，等待下次触发重试'
+            void trace.end({ status: 'error', summary, error: toError(error).message })
+            return abandoned
         }
+
+        // 落库成功即消费本批，后续任务调度失败不能重试已保存的记忆。
+        state.cursorPosition = chunk[chunk.length - 1].position
+        state.failStreak = 0
+        delete state.chunk
+        if (saved.length && !signal.aborted) {
+            try {
+                this.onExtracted(
+                    batch.scope.presetId,
+                    saved.map(entry => entry.id),
+                    [...new Set(saved.flatMap(entry => entry.speakerKeys))],
+                    batch.options.enableAutoDream,
+                    batch.options.trigger.record
+                )
+            } catch (error) {
+                runLogger.summary('提取后任务调度失败', fields => formatLogScope(fields), 'warn', error)
+            }
+        }
+        return true
     }
 
     /**
@@ -455,8 +487,9 @@ export class LivingMemoryExtractionCoordinator {
         header: string,
         options: QueueExtractionOptions,
         logger: LivingMemoryLogger,
-        signal: AbortSignal
-    ) {
+        signal: AbortSignal,
+        trace: PluginRun
+    ): Promise<MemoryEntryRecord[] | false> {
         const payload = this.formatter.toExtractionPayload(messages)
         const input = `${header}\n\n${payload.input}`
 
@@ -482,24 +515,28 @@ export class LivingMemoryExtractionCoordinator {
         // 模型已返回但取消已到：结果不再提交。
         signal.throwIfAborted()
         if (result.skippedReason != null) {
+            const reason = result.skippedReason === 'model-not-configured' ? '提取模型未配置' : '提取模型暂不可用'
+            void trace.end({ status: 'skipped', summary: reason })
             logger.diagnosticSummary(() => ({
                 event: '跳过记忆提取',
-                detail: `${formatLogScope(scope)}; 原因：${result.skippedReason === 'model-not-configured' ? '提取模型未配置' : '提取模型暂不可用'}`
+                detail: `${formatLogScope(scope)}; 原因：${reason}`
             }))
             return false
         }
 
         if (result.parseError != null) {
             const parseError = result.parseError
+            void trace.end({ status: 'error', summary: '记忆提取结果解析失败', error: parseError })
             logger.summary(
                 '记忆提取结果解析失败',
                 (fields) => `${formatLogScope(fields)}; 原因：${parseError}`,
                 'warn'
             )
-            return true
+            return []
         }
 
         const extracted = result.extracted
+        let memories: MemoryEntryRecord[] = []
         if (extracted.length > 0) {
             // 铸键不变量：窗口说话人随记忆一并提交，注册与追加在变更服务
             // 的同一预设级队列操作内完成（注册先行、两事务，依据见
@@ -517,23 +554,34 @@ export class LivingMemoryExtractionCoordinator {
                     'warn'
                 )
             }
-            signal.throwIfAborted()
-            this.onExtracted(
-                scope.presetId,
-                saved.memories.map((entry) => entry.id),
-                [
-                    ...new Set(
-                        saved.memories.flatMap((entry) => entry.speakerKeys)
-                    )
-                ],
-                options.enableAutoDream
-            )
+            memories = saved.memories
+            void trace.end({
+                status: 'ok',
+                summary: extractionSummary(payload.sourceOriginMessages.length, saved.memories, payload.speakers, saved.warnings)
+            })
+        } else {
+            void trace.end({ status: 'ok', summary: '处理 ' + payload.sourceOriginMessages.length + ' 条消息，未提取到新记忆' })
         }
 
         logger.diagnosticSummary(() => ({
             event: '记忆提取完成',
             detail: `${formatLogScope(scope)}; 提取记忆：${extracted.length} 条`
         }))
-        return true
+        return memories
     }
+}
+
+const memoryTypes = { identity: '身份', preference: '偏好', fact: '事实', plan: '计划', context: '背景', other: '其他' }
+
+function extractionSummary(count: number, memories: MemoryEntryRecord[], speakers: MemorySpeaker[], warnings: string[]) {
+    const labels = new Map(speakers.map(speaker => [speaker.speakerKey, speaker.speakerLabel]))
+    const sections = ['处理 ' + count + ' 条消息，新增 ' + memories.length + ' 条记忆']
+    for (const memory of memories) {
+        const lines = ['[' + memoryTypes[memory.type] + '] ' + memory.content]
+        if (memory.keywords.length) lines.push('关键词：' + memory.keywords.join('、'))
+        if (memory.importance !== null) lines.push('重要性：' + memory.importance)
+        if (memory.speakerKeys.length) lines.push('关联用户：' + memory.speakerKeys.map(key => labels.get(key) ?? key).join('、'))
+        sections.push(lines.join('\n'))
+    }
+    return [...sections, ...warnings].join('\n\n')
 }

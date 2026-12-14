@@ -12,7 +12,7 @@ import { formatLogScope } from './logging/logger.ts'
 import { formatTranscriptHeader } from './transcript/header.ts'
 import { toHistoryTranscriptMessages } from './chat_history.ts'
 import type { ChatHistoryScope, LivingMemoryChatHistory } from './chat_history.ts'
-import { resolvePresetAssistantLabel, snapshotScopeOf } from './memory/helpers.ts'
+import { resolvePresetAssistantLabel, snapshotScopeOf, type QueueExtractionOptions } from './memory/helpers.ts'
 import { renderSnapshotText } from './memory/snapshot/snapshot_text.ts'
 import type { LivingMemoryRecallCoordinator } from './workflows/recall/coordinator.ts'
 import type { LivingMemoryExtractionCoordinator } from './workflows/extraction/coordinator.ts'
@@ -324,7 +324,7 @@ export class LivingMemoryConversationHooks {
             if (!presetId) return
             state = this.stateOf(key, sessionId, presetId, position - 1)
         }
-        if (position > state.boundary && settings.extractionIncludeOverheard) await this.queueExtraction(state, settings, position, event.message.routeId)
+        if (position > state.boundary && settings.extractionIncludeOverheard) await this.queueExtraction(state, settings, position, event.message.routeId, event.message.id)
     }
 
     private async onObservedReply(event: ObservedEvent) {
@@ -344,7 +344,7 @@ export class LivingMemoryConversationHooks {
             await Promise.all([
                 this.finishDeliveryIfReady(state, turn, delivery),
                 delivery.settings.extractionIncludeOverheard && position !== undefined
-                    ? this.queueExtraction(state, delivery.settings, position, routeId)
+                    ? this.queueExtraction(state, delivery.settings, position, routeId, delivery.anchor)
                     : undefined
             ])
             return
@@ -374,7 +374,7 @@ export class LivingMemoryConversationHooks {
         const { settings, extractionEnd } = delivery
         await Promise.all([
             this.queueRecall(state, delivery),
-            extractionEnd && this.queueExtraction(state, settings, extractionEnd.position, extractionEnd.routeId)
+            extractionEnd && this.queueExtraction(state, settings, extractionEnd.position, extractionEnd.routeId, delivery.anchor)
         ])
     }
 
@@ -397,15 +397,46 @@ export class LivingMemoryConversationHooks {
         })
     }
 
-    private async queueExtraction(state: ConversationState, settings: RouteSettings, eligiblePosition: number, routeId: string) {
+    private async queueExtraction(
+        state: ConversationState,
+        settings: RouteSettings,
+        eligiblePosition: number,
+        routeId: string,
+        trigger: RunAnchor | string
+    ) {
         if (settings.extractionWindowMessages === 0) return
         await this.options.extraction.queue(state.scope, {
+            trigger: this.extractionTrigger(state.scope, trigger),
             routeId: isCustomConversation(state.scope.conversationId) ? routeId : undefined,
             includeOverheard: settings.extractionIncludeOverheard,
             windowMessages: settings.extractionWindowMessages,
             enableAutoDream: settings.enableAutoDream,
             formatTranscriptHeader: entries => formatTranscriptHeader(this.ctx, entries)
         }, state.boundary, eligiblePosition)
+    }
+
+    private extractionTrigger(scope: ChatHistoryScope, trigger: RunAnchor | string): QueueExtractionOptions['trigger'] {
+        const conversations = this.ctx.conversations
+        if (typeof trigger !== 'string') {
+            return { observed: false, record: info => conversations.record(trigger, info) }
+        }
+
+        // 旁听只在实际提取时写入锚点。提取和后续整理共用它，不等待会话日志写入。
+        let pending: Promise<RunAnchor> | undefined
+        return {
+            observed: true,
+            record: info => {
+                pending ??= conversations.anchor(scope.conversationId, { observed: trigger })
+                const run = pending.then(anchor => {
+                    if (anchor.sessionId === scope.sessionId) return conversations.record(anchor, info)
+                }).catch(error => this.logScheduleError(scope.conversationId, error))
+                return {
+                    call: input => run.then(trace => trace?.call(input)),
+                    result: (id, result) => run.then(trace => trace?.result(id, result)),
+                    end: result => run.then(trace => trace?.end(result))
+                }
+            }
+        }
     }
 
     private logScheduleError(conversationId: string, error: unknown) {

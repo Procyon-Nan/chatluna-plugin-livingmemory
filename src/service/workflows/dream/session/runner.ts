@@ -66,6 +66,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         tools,
         logger,
         stage: 'dream',
+        trace: state.trace?.run,
         history,
         prepareMessages: () => history.prepareMessages(maxTokenLimit, signal),
         onModelCall: fold => history.recordUsage(fold.usage),
@@ -93,6 +94,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
             speakers = refreshed.speakers
         }
         const batch = state.currentBatch!
+        state.trace?.beginGroup(batch.entries)
         recordDreamSpeakers(
             state,
             batch.entries.flatMap((entry) => entry.speakerKeys)

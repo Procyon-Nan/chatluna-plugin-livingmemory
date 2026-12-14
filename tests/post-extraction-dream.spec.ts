@@ -1,3 +1,4 @@
+import { PostExtractionTrace } from '../src/service/workflows/dream/post_extraction_trace.ts'
 import assert from 'node:assert/strict'
 import {
     buildPostExtractionDreamBatches,
@@ -122,7 +123,24 @@ it('resets group permissions and keeps an earlier group omission after later suc
     })
 })
 
+it('shows changes in order, including edits to an earlier merge result', () => {
+    let summary = ''
+    const trace = new PostExtractionTrace({
+        async call() {}, async result() {},
+        async end(event) { summary = event.summary! }
+    })
+    trace.beginGroup([createMemoryEntry('a'), createMemoryEntry('b')])
+    trace.change('合并记忆', ['a', 'b'], [{ id: 'c', content: '合并结果' }])
+    trace.change('更新记忆', ['c'], [{ id: 'c', content: '更新结果' }])
+    trace.finish({ ...createDreamRunResult(), merged: 1, updated: 1 }, 1)
+    assert.ok(summary.includes('合并记忆\n- content-a\n- content-b\n+ 合并结果\n\n更新记忆\n- 合并结果\n+ 更新结果'))
+})
+
 it('runs post-extraction Dream tasks in FIFO order', async () => {
+    const ended: string[] = []
+    const record = ({ title }: { title: string }) => ({
+        async call() {}, async result() {}, async end() { ended.push(title) }
+    })
     const started: string[][] = []
     let release!: () => void
     const first = new Promise<void>((resolve) => {
@@ -140,8 +158,8 @@ it('runs post-extraction Dream tasks in FIFO order', async () => {
         { countActiveEntries: async () => 1 },
         logger
     )
-    coordinator.queueAfterExtraction(scope.presetId, ['x'])
-    coordinator.queueAfterExtraction(scope.presetId, ['y'])
+    coordinator.queueAfterExtraction(scope.presetId, ['x'], record)
+    coordinator.queueAfterExtraction(scope.presetId, ['y'], record)
     await waitFor(() => started.length === 1, 'first post-extraction task')
     assert.equal(
         (await coordinator.start(scope.presetId)).reason,
@@ -151,6 +169,7 @@ it('runs post-extraction Dream tasks in FIFO order', async () => {
     await waitFor(() => started.length === 2, 'second post-extraction task')
     await coordinator.stop()
     assert.deepEqual(started, [['x'], ['y']])
-    coordinator.queueAfterExtraction(scope.presetId, ['z'])
+    coordinator.queueAfterExtraction(scope.presetId, ['z'], record)
     assert.deepEqual(started, [['x'], ['y']])
+    assert.deepEqual(ended, ['提取后整理', '提取后整理'])
 })

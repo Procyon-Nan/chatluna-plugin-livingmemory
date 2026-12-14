@@ -1,3 +1,6 @@
+import { PostExtractionTrace } from './post_extraction_trace.ts'
+import type { ExtractionRecorder } from '../../memory/helpers.ts'
+import { toError } from '../../shared/utils.ts'
 import { randomUUID } from 'node:crypto'
 import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryDreamService } from './service.ts'
@@ -60,11 +63,16 @@ export class LivingMemoryDreamCoordinator {
         })
     }
 
-    queueAfterExtraction(presetId: string, memoryIds: string[]) {
+    queueAfterExtraction(presetId: string, memoryIds: string[], record: ExtractionRecorder) {
         if (this.tasks.blocked(presetId)) return
-        void this.enqueue(presetId, signal =>
-            this.runJob(presetId, { mode: 'post-extraction', memoryIds }, signal)
-        )
+        const trace = new PostExtractionTrace(record({
+            title: '提取后整理',
+            summary: this.queue.has(presetId) ? '已加入当前预设的整理队列' : '已提交 ' + memoryIds.length + ' 条新记忆'
+        }))
+        void this.enqueue(presetId, signal => {
+            if (signal.aborted) return trace.run.end({ status: 'skipped', summary: '整理已取消' })
+            return this.runJob(presetId, { mode: 'post-extraction', memoryIds, trace }, signal)
+        })
     }
 
     private enqueue(presetId: string, run: (signal: AbortSignal) => Promise<void>) {
@@ -100,6 +108,10 @@ export class LivingMemoryDreamCoordinator {
                 `预设：${presetId}; 模式：${input.mode === 'full' ? 'Dream 流程' : '提取后整理'}`
             )
             const result = await this.dream.run(presetId, logger, signal, input)
+            if (input.mode === 'post-extraction') {
+                if (signal.aborted) void input.trace.run.end({ status: 'skipped', summary: '整理已取消' })
+                else input.trace.finish(result, input.memoryIds.length)
+            }
             const outcomes = {
                 completed: { event: 'Dream 完成', level: 'info' },
                 partial: { event: 'Dream 部分完成', level: 'warn' },
@@ -116,6 +128,11 @@ export class LivingMemoryDreamCoordinator {
             if (result.error) lines.push(`原因：${result.error}`)
             logger.summary(outcome.event, lines, outcome.level)
         } catch (error) {
+            if (input.mode === 'post-extraction') {
+                void input.trace.run.end(signal.aborted
+                    ? { status: 'skipped', summary: '整理已取消' }
+                    : { status: 'error', summary: '整理失败', error: toError(error).message })
+            }
             logger.summary(
                 'Dream 失败',
                 `预设：${presetId}; 任务：${jobId}`,

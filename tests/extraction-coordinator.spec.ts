@@ -1,3 +1,4 @@
+import type { PluginRunEnd } from '@chatluna/conversations'
 import assert from 'node:assert/strict'
 import type {
     AttributedMemoryItem,
@@ -45,6 +46,7 @@ interface CoordinatorHarnessOptions {
     includeOverheard?: boolean
     framework?: FrameworkHistoryFixture
     head?: () => Promise<number>
+    onExtracted?: () => void
     extract?: () => Promise<LivingMemoryExtractionResult>
     appendExtractedMemories?: ExtractionMemoryWriter['appendExtractedMemories']
 }
@@ -64,6 +66,7 @@ interface CoordinatorHarness {
     getExtractorInputs: () => string[]
     /** 协调器传给提取器的取消信号；最后一次调用为准。 */
     getExtractorSignal: () => AbortSignal | undefined
+    traces: { title: string; end?: PluginRunEnd }[]
     queued: string[][]
     dreamFlags: boolean[]
     warnings: unknown[][]
@@ -74,6 +77,7 @@ const createHarness = (
 ): CoordinatorHarness => {
     const extract = options.extract
     const appended: CoordinatorHarness['appended'] = []
+    const traces: CoordinatorHarness['traces'] = []
     const queued: string[][] = []
     const dreamFlags: boolean[] = []
     const captured = createCapturedLogger(false)
@@ -169,6 +173,7 @@ const createHarness = (
         { resolveOrGenerateCardText: async () => '你是测试助手。' },
         captured.logger,
         (_preset, ids, _speakers, dream) => {
+            options.onExtracted?.()
             dreamFlags.push(dream)
             queued.push(ids)
         }
@@ -179,7 +184,7 @@ const createHarness = (
         coordinator,
         messageLog,
         appended,
-        queued,
+        traces, queued,
         dreamFlags,
         getExtractorCalls: () => extractorCalls,
         getExtractorInputs: () => extractorInputs,
@@ -222,6 +227,14 @@ const queueExtraction = async (
     await harness.coordinator.queue(
         scope,
         {
+            trigger: {
+                observed: harness.includeOverheard,
+                record({ title }) {
+                    const row: CoordinatorHarness['traces'][number] = { title }
+                    harness.traces.push(row)
+                    return { async call() {}, async result() {}, async end(event) { row.end = event } }
+                }
+            },
             includeOverheard: harness.includeOverheard,
             windowMessages: harness.windowMessages,
             enableAutoDream,
@@ -243,6 +256,7 @@ it('extracts each source independently when two channels use one custom conversa
     const framework = new FrameworkHistoryFixture(shared.conversationId)
     const h = createHarness({ framework, extract: async () => createExtractionResult({ extracted: [createExtractedMemory()] }) })
     const queue = (routeId: string, boundary = -1) => h.coordinator.queue(shared, {
+        trigger: { observed: true, record: () => ({ async call() {}, async result() {}, async end() {} }) },
         routeId, windowMessages: 2, includeOverheard: true, enableAutoDream: false,
         formatTranscriptHeader: async () => '会话记录'
     }, boundary)
@@ -478,7 +492,10 @@ describe('LivingMemoryExtractionCoordinator', () => {
                 entry(role, '回答')
             ])
             await queueExtraction(harness, initialCursor)
+            await settleDrain()
             assert.equal(harness.getExtractorCalls(), 0)
+            if (includeOverheard) assert.equal(harness.traces.length, 0)
+            else assert.match(harness.traces.at(-1)!.title, /等待提取 · 2\/4 条/u)
 
             harness.messageLog.append(scope.conversationId, [
                 entry('user', '追问'),
@@ -640,6 +657,9 @@ describe('LivingMemoryExtractionCoordinator', () => {
         assert.equal(harness.getExtractorInputs()[0], harness.getExtractorInputs()[1])
         assert.doesNotMatch(harness.getExtractorInputs()[1], /later-q/)
         assert.match(harness.getExtractorInputs()[2], /later-q/)
+        assert.deepEqual(harness.traces.slice(-3).map(row => [row.title, row.end?.status]), [
+            ['记忆提取', 'error'], ['记忆提取 · 重试 1', 'ok'], ['记忆提取', 'ok']
+        ])
     })
 
     it('does not read a later partially sent turn beyond the completed delivery head', async () => {
@@ -687,6 +707,22 @@ describe('LivingMemoryExtractionCoordinator', () => {
         assert.equal(harness.getExtractorInputs()[0], harness.getExtractorInputs()[1])
     })
 
+    it('does not retry a saved batch when scheduling the follow-up fails', async () => {
+        const h = createHarness({
+            window: 2,
+            extract: async () => createExtractionResult({ extracted: [createExtractedMemory()] }),
+            onExtracted: () => { throw new Error('schedule failed') }
+        })
+        h.messageLog.append(scope.conversationId, [entry('user', 'q'), entry('assistant', 'a')])
+        await queueExtraction(h, -1)
+        await waitFor(() => h.warnings.length > 0, 'follow-up scheduling failure')
+        assert.equal(h.traces[0].end?.status, 'ok')
+        await queueExtraction(h)
+        await settleDrain()
+        assert.equal(h.appended.length, 1)
+        assert.equal(h.getExtractorCalls(), 1)
+    })
+
     it('writes extracted memories', async () => {
         const result = createExtractionResult({
             extracted: [createExtractedMemory()]
@@ -709,6 +745,10 @@ describe('LivingMemoryExtractionCoordinator', () => {
             'post-extraction task queued'
         )
         assert.deepEqual(harness.queued, [['extracted-0']])
+        const row = harness.traces.at(-1)!
+        assert.equal(row.title, '记忆提取')
+        assert.equal(row.end?.status, 'ok')
+        assert.match(row.end!.summary!, /新增 1 条记忆[\s\S]*content-extracted-0/u)
     })
 
     it('submits window speakers with extracted memories for registry coverage', async () => {
