@@ -9,7 +9,6 @@ import type {
     MemoryScope
 } from '../../../contracts/memory.ts'
 import type { LivingMemoryConfig } from '../../../contracts/workflows.ts'
-import { formatLogScope, type LivingMemoryLogger } from '../../logging/logger.ts'
 import { MemoryInputError } from '../../memory/errors.ts'
 import { resolveScopeAssistantLabel } from '../../memory/helpers.ts'
 import { renderMemoriesForModel } from '../../prompts/memory_entries.ts'
@@ -217,7 +216,6 @@ export class LivingMemoryAgenticRecallExecutor {
         chatHistory: string,
         snapshotLines: readonly string[],
         saveSnapshot: (item: AgenticMemorySnapshotItem) => Promise<void>,
-        runLogger: LivingMemoryLogger,
         signal: AbortSignal,
         trace: PluginRun
     ): Promise<AgenticMemorySnapshotItem | null> {
@@ -247,19 +245,14 @@ export class LivingMemoryAgenticRecallExecutor {
                     savedSnapshot = item
                 }
             }),
-            logger: runLogger,
             stage: 'recall',
             trace,
             signal
         })
-        const modelCalls = await loop.runUntilConclusion({
+        await loop.runUntilConclusion({
             maxModelCalls: agenticRecallMaxModelCalls,
             conclusiveTools: [memoryPassTool.name, memoryUpdateSnapshotTool.name]
         })
-        runLogger.diagnosticSummary((fields) => ({
-            event: '召回模型调用结束',
-            detail: `${formatLogScope(fields)}; 模型调用：${modelCalls} 次; 检索调用：${recordedSearchCalls.length} 次`
-        }))
         return savedSnapshot
     }
 }

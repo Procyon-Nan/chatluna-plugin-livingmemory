@@ -30,7 +30,6 @@ const settle = async () => {
 const model = { provider: ProviderId('test'), model: ModelId('chat') }
 
 function createHarness(config: {
-    debug?: boolean
     conversationKey?: string
     overheard?: boolean
     extractionWindow?: number
@@ -59,11 +58,12 @@ function createHarness(config: {
     let drainGate: Promise<unknown> = Promise.resolve()
     let currentGate: Promise<unknown> = Promise.resolve()
     let scopeLookups = 0
-    const captured = createCapturedLogger(config.debug ?? false)
+    const captured = createCapturedLogger()
     const emit = (name: string, payload: unknown) => {
         return Promise.all((listeners.get(name) ?? []).map(listener => listener(payload)))
     }
     const ctx = {
+        logger: captured.logger,
         get: (name: string) => name === 'engines' ? { presetOf: (agent: Agent) => agent.options.engine ? presetId : undefined } : undefined,
         on: (name: string, listener: (payload: unknown) => unknown) => {
             const entries = listeners.get(name) ?? []
@@ -115,7 +115,6 @@ function createHarness(config: {
         repository: config.snapshots ?? { getLatestSnapshotByScope: async () => snapshotText === '' ? undefined : {
             items: [{ finalText: snapshotText, matchedMemories: [], toolCallSummary: { searchTexts: [], searchKeywords: [], maxCandidates: 0 } }]
         } as never },
-        logger: captured.logger,
         settingsOf: config.settingsOf ?? (() => ({
             enableAutoDream: true, enableConversationIsolation: false, snapshotScope: 'conversation', snapshotMaxLines: 5,
             enableSnapshotInjection: true, enableUserProfileInjection: false,
@@ -149,7 +148,6 @@ function createHarness(config: {
         framework, hooks, recalls, profiles, records, triggers, extractions, cleared, order, dispose, agent, user, admit,
         dispatch: (agent: Agent, turn: number, messages: ChatMessage[], wire: AgentDispatchEvent['params']['messages'] = messages) =>
             emit('chatluna/agent-dispatch', { agent, turn, request: { messages }, params: { messages: wire } }),
-        info: captured.info,
         warnings: captured.warnings,
         get scopeLookups() { return scopeLookups },
         engineTurn: (agent: Agent, turn: number, input: number | ChatMessage[]) => open('chatluna/engine-turn', agent, turn, input),
@@ -264,8 +262,8 @@ describe('LivingMemoryConversationHooks', () => {
         })
     })
 
-    it('logs the injection only when the request receives it', async () => {
-        const h = createHarness({ debug: true })
+    it('discards a pending injection when the preset changes', async () => {
+        const h = createHarness()
         const agent = h.agent()
         h.setSnapshot('已保存的快照')
         await h.begin(agent, 1)
@@ -273,7 +271,6 @@ describe('LivingMemoryConversationHooks', () => {
         const pending = h.request(agent)
         h.switch('preset-2')
         assert.deepEqual(await pending, [])
-        assert.equal(h.info.filter(line => line.includes('记忆注入')).length, 1)
     })
 
     it('refreshes the snapshot and profile bodies after a tool and on retry without changing history', async () => {

@@ -7,8 +7,6 @@ import type { RunAnchor } from '@chatluna/conversations'
 import { ChatMessage, type ChatMessageMeta } from '@chatluna/message'
 import { InjectionTrace, type InjectionSection } from './injection_trace.ts'
 import { createSpeakerKey } from './memory/speaker_identity.ts'
-import type { LivingMemoryLogger } from './logging/logger.ts'
-import { formatLogScope } from './logging/logger.ts'
 import { formatTranscriptHeader } from './transcript/header.ts'
 import { toHistoryTranscriptMessages } from './chat_history.ts'
 import type { ChatHistoryScope, LivingMemoryChatHistory } from './chat_history.ts'
@@ -26,7 +24,6 @@ interface LivingMemoryConversationHooksOptions {
     extraction: LivingMemoryExtractionCoordinator
     userProfiles: LivingMemoryUserProfileService
     repository: Pick<SnapshotRepository, 'getLatestSnapshotByScope'>
-    logger: LivingMemoryLogger
     settingsOf: (key: string, location?: Agent['options']['location'], routeId?: string, noticeSessionId?: string) => RouteSettings
 }
 
@@ -101,10 +98,6 @@ export class LivingMemoryConversationHooks {
             const notice = ChatMessage.notice('chatluna:livingmemory', text)
             request.append(notice)
             turn.trace.prepared = { notice, sections }
-            this.options.logger.diagnosticSummary(() => ({
-                event: '记忆注入',
-                detail: `${formatLogScope(turn.state.scope)}; 注入长度：${text.length} 字符`
-            }))
         }))
         this.disposables.push(this.ctx.on('chatluna/agent-dispatch', event => {
             const running = this.turns.get(event.agent)
@@ -230,7 +223,7 @@ export class LivingMemoryConversationHooks {
                 settings, routeId, pendingMessageIds: new Set(), drained: false
             })
         } catch (error) {
-            this.options.logger.summary('准备本轮记忆上下文失败', key, 'warn', error)
+            this.ctx.logger.warn(`准备本轮记忆上下文失败，${key} %o`, error)
         }
     }
 
@@ -433,7 +426,7 @@ export class LivingMemoryConversationHooks {
     }
 
     private logScheduleError(conversationId: string, error: unknown) {
-        this.options.logger.summary('记忆任务调度失败', `会话：${conversationId}`, 'warn', error)
+        this.ctx.logger.warn(`记忆任务调度失败，会话 ${conversationId} %o`, error)
     }
 }
 

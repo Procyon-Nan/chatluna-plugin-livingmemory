@@ -87,6 +87,7 @@ const createHarness = (
         }
     }
     const ctx = {
+        logger: captured.logger,
         ai: { chat: () => ({ bind: async () => ({}) }) },
         presets: {
             get: (presetId: string) => {
@@ -111,8 +112,7 @@ const createHarness = (
     const service = new LivingMemoryPresetPersonaService(
         ctx,
         { mainModel: 'test-model' },
-        repository,
-        captured.logger
+        repository
     )
     return { captured, invocations, presetTexts, rows, service, upserts }
 }
@@ -170,11 +170,6 @@ it('falls back to the raw text when deletion exceeds the ratio guard', async () 
     const card = await harness.service.resolveOrGenerateCardText('preset-1')
 
     assert.equal(card, presetText)
-    assert.ok(
-        harness.captured.info.some((message) =>
-            message.includes('事件：人设卡片沿用原文')
-        )
-    )
     // 守卫回退是正常结果：照常落库，后续解析命中落库行不再调用模型
     assert.equal(harness.upserts.length, 1)
     assert.equal(harness.upserts[0].usedRawFallback, true)
@@ -190,15 +185,7 @@ it('retries with a correction when line numbers fall out of range', async () => 
 
     assert.equal(harness.invocations.length, 2)
     assert.doesNotMatch(card, /draw_image/u)
-    assert.ok(
-        harness.captured.info.some(
-            (message) =>
-                message.includes('事件：人设卡片结果解析失败') &&
-                message.includes('预设：preset-1') &&
-                message.includes('调用序号：1') &&
-                message.includes('超出范围的行号')
-        )
-    )
+    assert.match(JSON.stringify(harness.invocations[1].messages), /超出范围的行号/u)
 })
 
 it('falls back to the raw text when every response is invalid', async () => {

@@ -200,7 +200,6 @@ it('stops submitting vector pages after cancellation', async () => {
         new DreamClusterer(vectors.reader, worker).buildClusters(
             'preset-1',
             entries,
-            undefined,
             controller.signal
         ),
         /cancel vector read/

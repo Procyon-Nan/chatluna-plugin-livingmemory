@@ -12,7 +12,6 @@ import type {
     LivingMemorySearchProvider,
     RecallRepository
 } from '../../../contracts/workflows.ts'
-import { formatLogScope, type LivingMemoryLogger } from '../../logging/logger.ts'
 import { isModelConfigured } from '../../shared/utils.ts'
 import { loadIndexedMemoryEntries } from './indexed_entries.ts'
 
@@ -38,8 +37,7 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
         private readonly ctx: Context,
         private readonly config: MemorySearchConfig,
         private readonly repository: RecallRepository,
-        private readonly vectorSearch: MemoryVectorSearch,
-        private readonly logger: LivingMemoryLogger
+        private readonly vectorSearch: MemoryVectorSearch
     ) {}
 
     async searchMemories(
@@ -118,12 +116,7 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
         try {
             return await this.rerank(input.searchTexts, results, limit)
         } catch (error) {
-            this.logger.summary(
-                '记忆重排序降级',
-                `${formatLogScope({ presetId, conversationId })}; 模型：${this.config.rerankModel}; 结果：重排序失败，沿用混合检索排序`,
-                'warn',
-                error
-            )
+            this.ctx.logger.warn(`记忆重排序降级，预设 ${presetId}，模型 ${this.config.rerankModel}，沿用混合检索排序 %o`, error)
             return results.slice(0, limit)
         }
     }

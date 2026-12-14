@@ -3,7 +3,6 @@ import { resolveWorkerArtifact } from '../../../../worker_artifacts.ts'
 import { toError } from '../../../shared/utils.ts'
 import type { DreamBisectInput, DreamRefineInput } from '../semantic/types.ts'
 import type {
-    DreamWorkerProgressHandler,
     DreamWorkerCommand,
     DreamWorkerError,
     DreamWorkerResponse,
@@ -13,7 +12,6 @@ import type {
 interface PendingRequest {
     resolve: (response: DreamWorkerResponse) => void
     reject: (error: Error) => void
-    onProgress: DreamWorkerProgressHandler | undefined
 }
 
 const deserializeError = (serialized: DreamWorkerError) => {
@@ -72,18 +70,10 @@ export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
         await this.request({ type: 'ready' })
     }
 
-    async bisect(
-        input: DreamBisectInput,
-        onProgress?: DreamWorkerProgressHandler
-    ) {
+    async bisect(input: DreamBisectInput) {
         const response = await this.request(
-            {
-                type: 'bisect',
-                ...input,
-                reportProgress: onProgress !== undefined
-            },
-            [input.matrix.vectors.buffer],
-            onProgress
+            { type: 'bisect', ...input },
+            [input.matrix.vectors.buffer]
         )
         if (response.type !== 'bisect') {
             throw new Error(
@@ -127,8 +117,7 @@ export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
 
     private request(
         request: DreamWorkerCommand,
-        transferList: ArrayBuffer[] = [],
-        onProgress?: DreamWorkerProgressHandler
+        transferList: ArrayBuffer[] = []
     ) {
         if (this.failure !== null) {
             return Promise.reject(this.failure)
@@ -140,7 +129,7 @@ export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
         const id = this.nextRequestId++
         const worker = this.worker
         return new Promise<DreamWorkerResponse>((resolve, reject) => {
-            this.pending.set(id, { resolve, reject, onProgress })
+            this.pending.set(id, { resolve, reject })
             try {
                 worker.postMessage({ id, ...request }, transferList)
             } catch (error) {
@@ -153,10 +142,6 @@ export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
     private handleResponse(response: DreamWorkerResponse) {
         const pending = this.pending.get(response.id)
         if (pending === undefined) {
-            return
-        }
-        if (response.type === 'progress') {
-            pending.onProgress?.(response.progress)
             return
         }
         this.pending.delete(response.id)

@@ -105,7 +105,6 @@ export interface LivingMemoryConfig {
     memorySearchMinSimilarity: number
     enabledMemoryTools: LivingMemoryToolName[]
     memoryCreateToolMaxMemories: number
-    debug: boolean
 }
 
 export interface RecallRepository {

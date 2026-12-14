@@ -15,7 +15,7 @@ import {
     LivingMemoryMutationService,
     MEMORY_DELETE_BATCH_SIZE
 } from '../src/service/app/mutation_service.ts'
-import type { LivingMemoryLogger } from '../src/service/logging/logger.ts'
+import { createCapturedLogger, logger } from './workflow-test-utils.ts'
 import {
     createSyntheticSpeakerLabel,
     createSpeakerKey
@@ -79,16 +79,6 @@ const sessionMemory = {
     speakerLabels: []
 }
 
-const createLoggerStub = () => {
-    const warns: string[] = []
-    const logger = {
-        summary: (event: string) => {
-            warns.push(event)
-        }
-    } as unknown as LivingMemoryLogger
-    return { warns, logger }
-}
-
 const flushBackgroundTasks = async () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
 }
@@ -141,7 +131,7 @@ it('resolves model references across calls without confusing presets, archived r
         const insert = (id: string, preset: string, status: 'active' | 'archived') =>
             ctx.database.create('living_memory_entry', { ...original, id, presetId: preset, status })
         await insert('b'.repeat(52) + tail, 'another-preset', 'active')
-        const mutations = new LivingMemoryMutationService(repository, new MemoryIndexSinkStub(), createLoggerStub().logger)
+        const mutations = new LivingMemoryMutationService(repository, new MemoryIndexSinkStub(), logger)
         const provider = new LivingMemoryMemoryProviders({
             repository, mutations,
             searchEngine: { searchMemories: () => repository.getEntriesWithSources(presetId, [original.id]) }
@@ -183,7 +173,7 @@ for (const indexFailure of [false, true]) {
             const mutations = new LivingMemoryMutationService(
                 repository,
                 sink,
-                createLoggerStub().logger
+                logger
             )
             await repository.registerMissingPresetSpeakers(presetId, [
                 { speakerKey: 'alice', speakerLabel: 'Alice' },
@@ -344,7 +334,7 @@ it('tracks Dream coverage across batches and reuses merged memories', async () =
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const entries: MemoryEntryRecord[] = []
         for (let index = 0; index < 6; index++) {
@@ -407,7 +397,7 @@ it('retains successful Dream coverage when only index synchronization fails', as
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const entries: MemoryEntryRecord[] = []
         for (let index = 0; index < 5; index++) {
@@ -462,7 +452,7 @@ it('rejects unavailable or stale Dream targets before recording successful cover
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const active = await repository.createMemory(scope, {
             type: 'fact',
@@ -535,7 +525,7 @@ it('writes create, update, and delete facts through to the vector index', async 
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const memory = await mutations.createMemory(scope, {
             type: 'fact',
@@ -569,7 +559,7 @@ it('reports committed facts when vector synchronization fails', async () => {
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
 
         let failure: unknown
@@ -595,7 +585,7 @@ it('preserves vectors for metadata updates and clears the preset index', async (
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const memory = await mutations.createMemory(scope, {
             type: 'fact',
@@ -617,7 +607,7 @@ it('synchronizes a Dream merge as one vector index mutation', async () => {
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const target = await repository.createMemory(scope, {
             type: 'fact',
@@ -664,7 +654,7 @@ it('queues preset reconciliation after import without applying mutations', async
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const data: LivingMemoryPresetExport = {
             version: 2,
@@ -690,7 +680,7 @@ it('rejects memory creation before committing facts when the index is not ready'
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
 
         await assert.rejects(
@@ -718,7 +708,7 @@ it('schedules one background reconciliation after a failed index sync', async ()
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
 
         await assert.rejects(
@@ -741,7 +731,7 @@ it('keeps the committed-facts failure when the scheduled reconciliation rejects'
         const sink = new MemoryIndexSinkStub()
         sink.applyError = new Error('injected index failure')
         sink.reconcileError = new Error('injected reconcile failure')
-        const { warns, logger } = createLoggerStub()
+        const { warnings, logger } = createCapturedLogger()
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
@@ -757,7 +747,8 @@ it('keeps the committed-facts failure when the scheduled reconciliation rejects'
         )
         await flushBackgroundTasks()
 
-        assert.deepEqual(warns, ['索引对账调度失败'])
+        assert.equal(warnings.length, 1)
+        assert.match(String(warnings[0][0]), /索引对账调度失败/u)
         assert.equal((await repository.listEntriesByPreset(presetId)).length, 1)
     })
 })
@@ -768,7 +759,7 @@ it('deletes memories in one batch and synchronizes the vector index', async () =
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const created = []
         for (let index = 0; index < 3; index++) {
@@ -807,7 +798,7 @@ it('skips duplicate, missing, and cross-preset ids in bulk deletion', async () =
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const own = await repository.createMemory(scope, {
             type: 'fact',
@@ -842,7 +833,7 @@ it('returns zero deletions without side effects for an empty id list', async () 
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
 
         const result = await mutations.deleteMemories(presetId, [])
@@ -858,7 +849,7 @@ it('splits bulk deletions into fixed-size batches', async () => {
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const total = MEMORY_DELETE_BATCH_SIZE + 3
         const extracted = Array.from({ length: total }, (_, index) => ({
@@ -896,7 +887,7 @@ it('registers caller-provided speaker keys before create and update commit', asy
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         const memory = await mutations.createMemory(
             scope,
@@ -928,7 +919,7 @@ it('registers scope-derived default speaker keys on create', async () => {
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         await mutations.createMemory(
             { ...scope, platform: 'onebot', userId: 'user-9' },
@@ -952,7 +943,7 @@ it('backfills registry rows for active memory keys missing rows on Dream coverag
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,
-            createLoggerStub().logger
+            logger
         )
         await repository.createMemory(
             scope,
@@ -987,7 +978,6 @@ it('returns extracted memories after index failure so extraction can advance onc
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const sink = new MemoryIndexSinkStub()
         sink.applyError = new Error('embedding unavailable')
-        const { logger } = createLoggerStub()
         const mutations = new LivingMemoryMutationService(
             repository,
             sink,

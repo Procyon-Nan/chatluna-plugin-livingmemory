@@ -11,8 +11,7 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import type { Context } from 'cordis'
-import type { LivingMemoryLogSink } from '../src/service/logging/logger.ts'
-import { LivingMemoryLogger } from '../src/service/logging/logger.ts'
+import type { Logger } from 'cordis'
 import type {
     MemoryIndexSourceRecord
 } from '../src/contracts/vector_index.ts'
@@ -120,28 +119,19 @@ const createEmbeddings = (
 })
 
 const createLogger = () => {
-    const info: string[] = []
-    const warnings: Parameters<LivingMemoryLogSink['warn']>[] = []
-    const logger: LivingMemoryLogSink = {
-        info: (message) => {
-            info.push(String(message))
-        },
-        warn: (...args) => {
+    const warnings: unknown[][] = []
+    const capture = (...args: unknown[]) => {
             warnings.push(args)
-        },
-        error: (...args) => {
-            warnings.push(args)
-        }
     }
-    return { logger, info, warnings }
+    const logger = { warn: capture, error: capture, info() {} } as unknown as Logger
+    return { logger, warnings }
 }
 
 const createService = (options: {
     repository: TestVectorIndexRepository
     modelId: string
     dimension: number
-    debug?: boolean
-    logger?: LivingMemoryLogSink
+    logger?: Logger
     emit?: (event: string) => void
     calls?: string[][]
     schemaVersion?: number
@@ -157,6 +147,7 @@ const createService = (options: {
         options.onDocuments
     )
     const ctx = {
+        logger: options.logger ?? createLogger().logger,
         emit: options.emit ?? (() => {}),
         chatluna: {
             embed: async (
@@ -169,15 +160,12 @@ const createService = (options: {
             }
         }
     } as unknown as Context
-    const logger = options.logger ?? createLogger().logger
     return new LivingMemoryVectorIndexService(
         ctx,
         {
-            embeddingModel: options.modelId,
-            debug: options.debug ?? false
+            embeddingModel: options.modelId
         },
         options.repository,
-        new LivingMemoryLogger(logger, () => options.debug ?? false),
         {
             schemaVersion: options.schemaVersion,
             workerFactory:
@@ -850,10 +838,10 @@ it('keeps index jobs running until work completes and records failures', async (
         assert.equal(service.getStatus().state, 'unavailable')
         assert.equal(captured.warnings.length, 2)
         const failureLog = String(captured.warnings[0][0])
-        assert.match(failureLog, /事件：索引重建失败/u)
-        assert.match(failureLog, /任务：[\da-f-]{36}/u)
-        assert.match(failureLog, /预设：\*/u)
-        assert.match(String(captured.warnings[1][0]), /事件：向量索引服务异常/u)
+        assert.match(failureLog, /索引重建失败/u)
+        assert.match(failureLog, /任务 [\da-f-]{36}/u)
+        assert.match(failureLog, /预设 \*/u)
+        assert.match(String(captured.warnings[1][0]), /向量索引服务异常/u)
         await service.stop()
     })
 }, 120_000)

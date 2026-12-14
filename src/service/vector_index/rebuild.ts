@@ -1,4 +1,3 @@
-import { performance } from 'node:perf_hooks'
 import type {
     MemoryIndexSourceRecord,
     MemoryVectorIndexManifest
@@ -20,21 +19,12 @@ export interface VectorIndexRebuildRepository {
         afterId: string | null,
         limit: number
     ): Promise<MemoryIndexSourceRecord[]>
-    listEntryPresetIds(): Promise<string[]>
-    countEntriesByPreset(presetId: string): Promise<number>
 }
 
 export type VectorIndexRebuildWorker = Pick<
     LivingMemoryVectorIndexWorkerClient,
     'abortRebuild' | 'appendRebuildBatch' | 'openRebuildDatabase'
 >
-
-export interface VectorIndexRebuildProgress {
-    completed: number
-    total: number
-    batchDuration: number
-    totalDuration: number
-}
 
 const groupUpsertsByPreset = (upserts: VectorIndexReplaceUpsert[]) => {
     const grouped = new Map<string, VectorIndexReplaceUpsert[]>()
@@ -60,7 +50,6 @@ export const rebuildVectorIndex = async (options: {
     finalize: (
         transferCleanupOwnership: () => void
     ) => Promise<VectorIndexInspection>
-    onProgress: (progress: VectorIndexRebuildProgress) => Promise<void>
     shouldStop: () => boolean
 }) => {
     const {
@@ -71,7 +60,6 @@ export const rebuildVectorIndex = async (options: {
         manifest,
         rebuildDatabaseDirectory,
         finalize,
-        onProgress,
         shouldStop
     } = options
     let rebuildCreated = false
@@ -91,20 +79,11 @@ export const rebuildVectorIndex = async (options: {
                     `actual=${created.vectorExtensionVersion}`
             )
         }
-        const presetIds = await repository.listEntryPresetIds()
-        let total = 0
-        for (const presetId of presetIds) {
-            total += await repository.countEntriesByPreset(presetId)
-        }
-
-        const startedAt = performance.now()
-        let completed = 0
         let cursor: string | null = null
         while (true) {
             if (shouldStop()) {
                 throw new Error('vector index service is stopping')
             }
-            const batchStartedAt = performance.now()
             const sources = await repository.listEntryIndexSourcePage(
                 cursor,
                 REBUILD_PAGE_SIZE
@@ -130,14 +109,6 @@ export const rebuildVectorIndex = async (options: {
                 await worker.appendRebuildBatch(presetId, group)
             }
 
-            completed += sources.length
-            const finishedAt = performance.now()
-            await onProgress({
-                completed,
-                total,
-                batchDuration: finishedAt - batchStartedAt,
-                totalDuration: finishedAt - startedAt
-            })
             cursor = sources[sources.length - 1].id
         }
 

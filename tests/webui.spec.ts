@@ -16,7 +16,6 @@ import { LivingMemoryAdminService } from '../src/service/app/admin_service.ts'
 import type { LivingMemoryAdminDeps } from '../src/service/app/admin_service.ts'
 import { LivingMemoryMutationService } from '../src/service/app/mutation_service.ts'
 import { LivingMemoryPresetPersonaService } from '../src/service/memory/preset_persona.ts'
-import { createCapturedLogger } from './workflow-test-utils.ts'
 import type { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
 import { DEFAULT_CONFIG } from '../src/service.ts'
 import type { MemoryVectorIndexStatus } from '../src/contracts/vector_index.ts'
@@ -69,7 +68,7 @@ const adminOf = (ctx: Context, repository: LivingMemoryRepository) =>
     new LivingMemoryAdminService({
         config: DEFAULT_CONFIG,
         repository,
-        presetPersona: new LivingMemoryPresetPersonaService(ctx, DEFAULT_CONFIG, repository, createCapturedLogger().logger),
+        presetPersona: new LivingMemoryPresetPersonaService(ctx, DEFAULT_CONFIG, repository),
         mutations: new LivingMemoryMutationService(
             repository,
             {
@@ -80,7 +79,7 @@ const adminOf = (ctx: Context, repository: LivingMemoryRepository) =>
                 assertPresetReady: () => {},
                 startRebuild: () => {}
             } as never,
-            createCapturedLogger().logger
+            ctx.logger
         ),
         listPresetIds: async () => ['preset-1'],
         cleanupConversation: async () => {},
@@ -107,6 +106,7 @@ const withWebUI = async (
         ctx.on('livingmemory/change', () => ui.emit('livingmemory/change'))
         livingMemoryWebUI(
             {
+                logger: ctx.logger,
                 effect: ctx.effect.bind(ctx),
                 get: ctx.get.bind(ctx),
                 on: ctx.on.bind(ctx),
@@ -118,8 +118,7 @@ const withWebUI = async (
             } as never,
             {
                 admin: adminOf(ctx, repository),
-                repository,
-                logger: { summary: () => {} } as never
+                repository
             }
         )
         await callback(ctx, repository, ui)

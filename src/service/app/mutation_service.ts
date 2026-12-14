@@ -1,3 +1,4 @@
+import type { Logger } from 'cordis'
 import { MemoryInputError, missingMemory } from '../memory/errors.ts'
 import type {
     LivingMemoryPresetExport,
@@ -28,7 +29,6 @@ import {
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 import { formatErrorDetails } from '../shared/utils.ts'
 import { LivingMemoryFactsCommittedError, withIndexWarning } from '../vector_index/errors.ts'
-import { formatLogScope, type LivingMemoryLogger } from '../logging/logger.ts'
 
 type MemoryFactRepository = Pick<
     LivingMemoryRepository,
@@ -62,7 +62,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
     constructor(
         private readonly repository: MemoryFactRepository,
         private readonly vectorIndex: MemoryIndexMutationSink,
-        private readonly logger: LivingMemoryLogger
+        private readonly logger: Pick<Logger, 'warn'>
     ) {}
 
     /**
@@ -504,12 +504,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         this.vectorIndex
             .reconcilePreset(presetId, 'mutation index sync failure')
             .catch((error: unknown) => {
-                this.logger.summary(
-                    '索引对账调度失败',
-                    formatLogScope({ presetId }),
-                    'warn',
-                    error
-                )
+                this.logger.warn(`索引对账调度失败，预设 ${presetId} %o`, error)
             })
     }
 

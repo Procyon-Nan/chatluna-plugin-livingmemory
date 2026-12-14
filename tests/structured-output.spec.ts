@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { getEventListeners } from 'node:events'
-import { createCapturedLogger, createResultToolChat, logger, toolFeedback } from './workflow-test-utils.ts'
+import { createResultToolChat, toolFeedback } from './workflow-test-utils.ts'
 import { Schema, schemasteryToJsonSchemaNode } from '@chatluna/schema'
 import { CallId } from '@chatluna/symbol'
 import { ModelError } from '@chatluna/ai'
@@ -12,7 +12,6 @@ const schema = Schema.object({
     note: Schema.transform(Schema.string(), (value) => value.trim()).optional()
 })
 
-const logging = { logger, stage: 'memory-extraction' } as const
 const tool = { name: 'submit_result', description: '提交结果。', schema }
 const call = (id: string, name = tool.name, item = 'alpha') => ({
     type: 'tool-call' as const, toolCallId: CallId(id), toolName: name, input: { items: [item] }
@@ -35,7 +34,6 @@ const invoke = (
         result: invokeStructuredOutput({
             ctx: harness.ctx,
             tool,
-            logging,
             systemPrompt: '提交结果。',
             inputPrompt: '提交结果。',
             validateResult,
@@ -123,7 +121,7 @@ it('propagates an error or abort finish without retrying or accepting partial to
             }
             const ctx = { chatluna: { chat } } as unknown as Context
             await assert.rejects(
-                invokeStructuredOutput({ ctx, tool, logging, systemPrompt: '规则', inputPrompt: '输入' }),
+                invokeStructuredOutput({ ctx, tool, systemPrompt: '规则', inputPrompt: '输入' }),
                 error => ModelError.is(error, code) && error.message === failure.message
             )
             assert.equal(attempts, 1)
@@ -157,7 +155,7 @@ it('propagates cancellation without entering correction retries', async () => {
     } as unknown as Context
 
     const result = invokeStructuredOutput({
-        ctx, tool, logging, systemPrompt: '结果。', inputPrompt: '结果。', signal: controller.signal
+        ctx, tool, systemPrompt: '结果。', inputPrompt: '结果。', signal: controller.signal
     })
     controller.abort(new Error('disposed'))
     await assert.rejects(result, /disposed/u)
@@ -165,40 +163,30 @@ it('propagates cancellation without entering correction retries', async () => {
     assert.equal(getEventListeners(controller.signal, 'abort').length, 0)
 })
 
-it('logs the submitted tool arguments without reasoning, narration or tool definitions', async () => {
-    const captured = createCapturedLogger()
+it('accepts tool arguments alongside reasoning and narration', async () => {
     const { ctx } = createHarness([[
         { type: 'reasoning', text: '内部思考' },
         { type: 'text', text: '模型多余旁白' },
         call('valid', tool.name, '  trimmed  ')
     ]])
     const result = await invokeStructuredOutput({
-        ctx, tool, systemPrompt: 'system', inputPrompt: 'input',
-        logging: { logger: captured.logger, stage: 'memory-extraction' }
+        ctx, tool, systemPrompt: 'system', inputPrompt: 'input'
     })
     assert.deepEqual(result.value, { items: ['trimmed'] })
-    const log = captured.info.join('\n')
-    assert.match(log, /------------系统提示词------------\nsystem\n\n------------消息 1 · user------------\ninput/u)
-    assert.ok(log.includes('submit_result\n' + JSON.stringify({ items: ['  trimmed  '] }, null, 2)))
-    assert.doesNotMatch(log, /内部思考|模型多余旁白|Return ONLY|"properties"/u)
 })
 
-it('logs each new correction even when its wording repeats, and resets between workflows', async () => {
-    const captured = createCapturedLogger()
+it('retains the initial prompt on repeated corrections and resets between workflows', async () => {
     const { ctx, prompts } = createHarness([{ items: 'wrong' }, { items: 'wrong' }, { items: ['corrected'] }, { items: [] }])
-    const options = { ctx, tool, systemPrompt: '固定系统词', inputPrompt: '原始聊天', logging: { ...logging, logger: captured.logger } }
+    const options = { ctx, tool, systemPrompt: '固定系统词', inputPrompt: '原始聊天' }
     await invokeStructuredOutput(options)
     await invokeStructuredOutput(options)
-    const requests = captured.info.filter(line => line.startsWith('事件：记忆提取模型调用;'))
-    assert.equal(requests.length, 4)
-    assert.match(requests[0]!, /固定系统词[\s\S]*原始聊天/u)
+    assert.equal(prompts.length, 4)
     for (const i of [1, 2]) {
-        assert.match(requests[i]!, /提交失败/u)
-        assert.doesNotMatch(requests[i]!, /固定系统词|原始聊天| · assistant------------/u)
+        assert.match(JSON.stringify(prompts[i].messages), /提交失败/u)
         assert.equal(prompts[i]!.system, options.systemPrompt)
         assert.equal(prompts[i]!.prompt, options.inputPrompt)
     }
-    assert.match(requests[3]!, /固定系统词[\s\S]*原始聊天/u)
+    assert.equal(prompts[3].messages.length, 1)
 })
 
 it('passes the configured model through to the call', async () => {
@@ -208,8 +196,7 @@ it('passes the configured model through to the call', async () => {
         tool,
         systemPrompt: 's',
         inputPrompt: 'p',
-        model: 'openai/gpt-4o',
-        logging
+        model: 'openai/gpt-4o'
     })
 
     assert.equal(resolved.parseError, null)

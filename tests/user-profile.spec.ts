@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
-import { createResultToolChat } from './workflow-test-utils.ts'
+import { createResultToolChat, logger } from './workflow-test-utils.ts'
 import type { Context } from 'cordis'
-import { LivingMemoryLogger } from '../src/service/logging/logger.ts'
 import type {
     MemoryEntryWithSource,
     UserProfileInput,
@@ -37,7 +36,6 @@ const memory: MemoryEntryWithSource = {
 
 const createHarness = (
     options: {
-        debug?: boolean
         presetId?: string
         presets?: Record<string, { name: string }>
         speakerLabel?: string
@@ -52,7 +50,6 @@ const createHarness = (
     const savedProfiles: UserProfileInput[] = []
     const reviewedProfiles: { profileId: string; sourceMemoryIds: string[] }[] =
         []
-    const debugMessages: string[] = []
     const existingProfiles: UserProfileRecord[] = []
     if (options.existingSourceMemoryIds != null) {
         existingProfiles.push({
@@ -98,6 +95,7 @@ const createHarness = (
     const { chat, calls: invocations } = createResultToolChat('living_memory_user_profile_result', () => pending.shift())
 
     const ctx = {
+        logger,
         ai: { chat: () => ({ bind: async () => ({}) }) },
         presets: { get: (id: string) => options.presets?.[id] },
         chatluna: { chat }
@@ -110,21 +108,12 @@ const createHarness = (
             userProfileMemoryLimit: options.userProfileMemoryLimit ?? 20
         },
         repository,
-        new LivingMemoryLogger(
-            {
-                info: (message: unknown) => debugMessages.push(String(message)),
-                warn: () => {},
-                error: () => {}
-            } as never,
-            () => options.debug ?? true
-        ),
         { resolveOrGenerateCardText: async () => '你是测试角色。' }
     )
 
     return {
         service, repository, existingProfiles, savedProfiles,
         reviewedProfiles,
-        debugMessages,
         invocations,
         automatic: (responses: unknown[]) => new Promise<{ status: string; summary: string }>(resolve => {
             pending = [...responses]
@@ -279,19 +268,6 @@ it('passes user profile rules and memory data through prompts', async () => {
     assert.doesNotMatch(prompt, /<existing_source_memory_ids>/u)
     assert.match(prompt, /<memory_entries>/u)
     assert.match(prompt, /张三正在准备考试/u)
-})
-
-it('keeps user profile payloads out of logs when debug is disabled', async () => {
-    const harness = createHarness({ debug: false })
-    await harness.run([createProfileCall()])
-
-    assert.ok(
-        harness.debugMessages.every(
-            (message) =>
-                !message.includes(memory.content) &&
-                !message.includes(profileContent)
-        )
-    )
 })
 
 it('uses the preset display name as the user profile assistant label', async () => {

@@ -39,23 +39,7 @@ workerPort.on('message', (request: DreamWorkerRequest) => {
         }
 
         if (request.type === 'bisect') {
-            const startedAt = performance.now()
-            const reportProgress = (completed: number, total: number) => {
-                workerPort.postMessage({
-                    id: request.id,
-                    type: 'progress',
-                    progress: {
-                        phase: 'bisect',
-                        completed,
-                        total,
-                        elapsedMs: performance.now() - startedAt
-                    }
-                } satisfies DreamWorkerResponse)
-            }
-            const result = bisectDreamMemories(
-                request,
-                request.reportProgress ? reportProgress : undefined
-            )
+            const result = bisectDreamMemories(request)
             workerPort.postMessage(
                 {
                     id: request.id,

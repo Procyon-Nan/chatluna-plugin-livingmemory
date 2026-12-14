@@ -12,7 +12,6 @@ import type { LivingMemoryConfig } from '../../contracts/workflows.ts'
 import { personaCardResultTool } from '../prompts/memory_tools.ts'
 import { buildPersonaCardPrompts } from '../prompts/persona_card.ts'
 import { invokeStructuredOutput } from '../workflows/structured_output.ts'
-import { formatLogScope, type LivingMemoryLogger } from '../logging/logger.ts'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 import { resolvePresetPrompt } from './helpers.ts'
 
@@ -64,8 +63,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
     constructor(
         private readonly ctx: Context,
         private readonly config: PresetPersonaConfig,
-        private readonly repository: PresetPersonaRepository,
-        private readonly logger: LivingMemoryLogger
+        private readonly repository: PresetPersonaRepository
     ) {}
 
     /**
@@ -176,10 +174,9 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
      * 落库行；模型侧失败时抛错，落库行保持原状。
      */
     async regenerateCard(presetId: string): Promise<void> {
-        const logger = this.logger.with({ presetId })
         const epoch = this.getClearEpoch(presetId)
         const raw = await resolvePresetPrompt(this.ctx, presetId)
-        const outcome = await this.prune(raw, logger)
+        const outcome = await this.prune(raw, presetId)
         if (outcome.failure !== null) {
             throw new Error(`人设卡片生成失败：${outcome.failure}`)
         }
@@ -215,8 +212,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
         rawHash: string,
         epoch: number
     ): Promise<string> {
-        const logger = this.logger.with({ presetId })
-        const outcome = await this.prune(raw, logger)
+        const outcome = await this.prune(raw, presetId)
         if (outcome.failure !== null) {
             return outcome.card
         }
@@ -256,7 +252,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
      */
     private async prune(
         raw: string,
-        logger: LivingMemoryLogger
+        presetId: string
     ): Promise<PersonaCardOutcome> {
         const lines = splitLines(raw)
         const fallback = (failure: string): PersonaCardOutcome => ({
@@ -268,11 +264,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
         })
 
         if (!(await this.isModelAvailable())) {
-            logger.summary(
-                '人设卡片生成失败',
-                (fields) => `${formatLogScope(fields)}; 原因：模型加载失败`,
-                'warn'
-            )
+            this.ctx.logger.warn(`人设卡片生成失败，预设 ${presetId}，模型加载失败`)
             return fallback('模型不可用')
         }
 
@@ -290,43 +282,30 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
                     if (invalid.length > 0) {
                         return `超出范围的行号：${invalid.join('、')}；有效范围 0-${lines.length - 1}`
                     }
-                },
-                logging: { logger, stage: 'persona-card' }
+                }
             })
         } catch (error) {
             if (!(error instanceof ModelError)) throw error
-            logger.summary(
-                '人设卡片生成失败',
-                (fields) => `${formatLogScope(fields)}; 原因：模型调用失败`,
-                'warn',
-                error
-            )
+            this.ctx.logger.warn(`人设卡片生成失败，预设 ${presetId}，模型调用失败 %o`, error)
             return fallback('模型调用失败')
         }
 
         if (structuredResult.parseError !== null) {
-            logger.summary(
-                '人设卡片生成失败',
-                (fields) =>
-                    `${formatLogScope(fields)}; 原因：${structuredResult.parseError}`,
-                'warn'
-            )
+            this.ctx.logger.warn(`人设卡片生成失败，预设 ${presetId}，${structuredResult.parseError}`)
             return fallback('模型输出未通过校验')
         }
 
         return this.applyDeletions(
             raw,
             lines,
-            structuredResult.value.deletedLineNumbers,
-            logger
+            structuredResult.value.deletedLineNumbers
         )
     }
 
     private applyDeletions(
         raw: string,
         lines: string[],
-        deletedLineNumbers: number[],
-        logger: LivingMemoryLogger
+        deletedLineNumbers: number[]
     ): PersonaCardOutcome {
         const deleted = new Set(deletedLineNumbers)
         const kept = lines.filter((_line, index) => !deleted.has(index))
@@ -346,10 +325,6 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
         const ratio = deletedLines / lines.length
         const tooShort = card.trim().length < MIN_CARD_LENGTH
         if (ratio > MAX_DELETION_RATIO || tooShort) {
-            logger.diagnosticSummary((fields) => ({
-                event: '人设卡片沿用原文',
-                detail: `${formatLogScope(fields)}; 原因：${ratio > MAX_DELETION_RATIO ? '删除比例超限' : '卡片长度过短'}; 原文：${lines.length} 行; 拟删除：${deletedLines} 行`
-            }))
             return {
                 card: raw,
                 totalLines: lines.length,

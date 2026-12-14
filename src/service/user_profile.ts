@@ -17,7 +17,6 @@ import { toError } from './shared/utils.ts'
 import { userProfileResultTool } from './prompts/memory_tools.ts'
 import { buildUserProfilePrompts } from './prompts/user_profile.ts'
 import { invokeStructuredOutput } from './workflows/structured_output.ts'
-import { formatLogScope, type LivingMemoryLogger } from './logging/logger.ts'
 import { normalizeSpeakerKeys } from './memory/speaker_identity.ts'
 import { SerialTaskQueue } from './shared/serial_task_queue.ts'
 
@@ -69,7 +68,6 @@ export class LivingMemoryUserProfileService {
         private readonly config: LivingMemoryUserProfileConfig,
         private readonly repository: UserProfileRepository &
             UserProfileMemoryRepository,
-        private readonly logger: LivingMemoryLogger,
         private readonly presetPersona: PresetPersonaResolver
     ) {}
 
@@ -80,22 +78,13 @@ export class LivingMemoryUserProfileService {
     ): Promise<UserProfileGenerationResult> {
         return this.tasks.run(presetId, signal => this.queue.run(presetId, async () => {
             signal.throwIfAborted()
-            this.logger.diagnosticSummary(() => ({
-                event: '人物画像生成开始',
-                detail: `预设：${presetId}`
-            }))
-            const result = await this.generate(
+            return this.generate(
                 presetId,
                 speakerKeys,
                 signal,
                 options.force === true,
                 options.trace
             )
-            this.logger.diagnosticSummary(() => ({
-                event: '人物画像生成结束',
-                detail: `预设：${presetId}; ${result.detail}`
-            }))
-            return result
         }))
     }
 
@@ -105,13 +94,9 @@ export class LivingMemoryUserProfileService {
         void this.regenerate(presetId, speakerKeys, { trace }).then(() => {
             void trace?.finish()
         }, error => {
-            void trace?.finish(toError(error).message, this.tasks.blocked(presetId))
-            this.logger.summary(
-                '人物画像生成失败',
-                `预设：${presetId}`,
-                'error',
-                error
-            )
+            const cancelled = this.tasks.blocked(presetId)
+            void trace?.finish(toError(error).message, cancelled)
+            if (!cancelled) this.ctx.logger.error(`人物画像生成失败，预设 ${presetId} %o`, error)
         })
     }
 
@@ -126,7 +111,6 @@ export class LivingMemoryUserProfileService {
         force: boolean,
         trace?: UserProfileTrace
     ): Promise<UserProfileGenerationResult> {
-        const runLogger = this.logger.with({ presetId })
         const speakers = await this.repository.listPresetSpeakers(presetId)
         const speakerByKey = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
         const keys = normalizeSpeakerKeys(speakerKeys ?? [...speakerByKey.keys()])
@@ -206,7 +190,6 @@ export class LivingMemoryUserProfileService {
             try {
                 outcome = await this.generateProfileForGroup(
                     presetId, group, assistantLabel, presetPrompt,
-                    runLogger.with({ speaker: group.speakerLabel, speakerKey: group.speakerKey }),
                     signal
                 )
             } catch (error) {
@@ -298,7 +281,6 @@ export class LivingMemoryUserProfileService {
         group: UserProfileGroup,
         assistantLabel: string,
         presetPrompt: string,
-        logger: LivingMemoryLogger,
         signal: AbortSignal
     ): Promise<UserProfileOutcome> {
         const prompts = buildUserProfilePrompts({
@@ -321,29 +303,17 @@ export class LivingMemoryUserProfileService {
                     if (action === 'keep' && group.existingProfile == null) {
                         return '当前尚无人物画像，不能使用 keep，必须使用 update 生成画像'
                     }
-                },
-                logging: { logger, stage: 'user-profile' }
+                }
             })
         } catch (error) {
             signal.throwIfAborted()
             if (!(error instanceof ModelError)) throw error
-            logger.summary(
-                '人物画像处理失败',
-                (fields) =>
-                    `${formatLogScope(fields)}; 人物：${group.speakerLabel}; 原因：模型调用失败`,
-                'warn',
-                error
-            )
+            this.ctx.logger.warn(`人物画像处理失败，预设 ${presetId}，人物 ${group.speakerLabel}，模型调用失败 %o`, error)
             return { action: 'failed', reason: error.message }
         }
 
         if (structuredResult.parseError !== null) {
-            logger.summary(
-                '人物画像处理失败',
-                (fields) =>
-                    `${formatLogScope(fields)}; 人物：${group.speakerLabel}; 原因：${structuredResult.parseError}`,
-                'warn'
-            )
+            this.ctx.logger.warn(`人物画像处理失败，预设 ${presetId}，人物 ${group.speakerLabel}，${structuredResult.parseError}`)
             return { action: 'failed', reason: structuredResult.parseError }
         }
 
@@ -357,10 +327,6 @@ export class LivingMemoryUserProfileService {
                 group.existingProfile!.id,
                 sourceMemoryIds
             )
-            logger.diagnosticSummary((fields) => ({
-                event: '人物画像保持原样',
-                detail: `${formatLogScope(fields)}; 用户：${group.speakerLabel}; 原因：${decision.reason}`
-            }))
             return { action: 'kept', reason: decision.reason }
         }
 
@@ -371,10 +337,6 @@ export class LivingMemoryUserProfileService {
             content,
             sourceMemoryIds
         })
-        logger.diagnosticSummary((fields) => ({
-            event: '人物画像已更新',
-            detail: `${formatLogScope(fields)}; 用户：${group.speakerLabel}; 原因：${decision.reason}`
-        }))
         return { action: 'generated', reason: decision.reason, content }
     }
 

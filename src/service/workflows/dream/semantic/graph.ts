@@ -1,7 +1,6 @@
 import {
     dreamCandidateWidth,
     type DreamCandidates,
-    type DreamPlanLabels,
     type DreamSparseGraph,
     type DreamVectorMatrix
 } from './types.ts'
@@ -106,26 +105,4 @@ export const buildDreamGraph = (
         topWeights,
         q
     }
-}
-
-export const calculateDreamGraphObjective = (
-    graph: DreamSparseGraph,
-    plan: DreamPlanLabels,
-    checkCancellation: () => void
-) => {
-    let objective = 0
-    for (let row = 0; row < plan.labels.length; row++) {
-        for (
-            let edge = graph.offsets[row];
-            edge < graph.offsets[row + 1];
-            edge++
-        ) {
-            if (edge % 4096 === 0) checkCancellation()
-            const neighbor = graph.neighbors[edge]
-            if (row < neighbor && plan.labels[row] === plan.labels[neighbor])
-                objective += graph.weights[edge]
-        }
-    }
-    checkCancellation()
-    return objective
 }

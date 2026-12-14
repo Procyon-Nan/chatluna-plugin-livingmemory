@@ -9,11 +9,10 @@ import {
     LivingMemoryRecallCoordinator,
     type RecallWorkflowRepository
 } from '../src/service/workflows/recall/coordinator.ts'
-import type { LivingMemoryLogger } from '../src/service/logging/logger.ts'
+import type { Logger } from 'cordis'
 import {
     createSnapshotItem,
     createCapturedLogger,
-
     logger,
     scope as baseScope,
     waitFor
@@ -34,7 +33,6 @@ const chatHistory: LivingMemoryTranscriptMessage[] = [
 
 type AgenticRun = (
     chatHistory: string,
-    runLogger: LivingMemoryLogger,
     signal: AbortSignal
 ) => Promise<AgenticMemorySnapshotItem | null>
 
@@ -46,7 +44,7 @@ const createCoordinator = (options: {
     positions?: () => number[]
     recallIntervalMessages?: number
     subModel?: string
-    logger?: LivingMemoryLogger
+    logger?: Pick<Logger, 'warn'>
 }) => {
     const run = options.run ?? defaultRun
     return Object.assign(new LivingMemoryRecallCoordinator(
@@ -73,10 +71,9 @@ const createCoordinator = (options: {
                 chatHistory,
                 _snapshotLines,
                 saveSnapshot,
-                runLogger: LivingMemoryLogger,
                 signal: AbortSignal
             ) => {
-                const snapshot = await run(chatHistory, runLogger, signal)
+                const snapshot = await run(chatHistory, signal)
                 if (snapshot !== null) await saveSnapshot(snapshot)
                 return snapshot
             }
@@ -199,10 +196,19 @@ it('replaces a queued recall with the first turn after a conversation reset', as
     }
 })
 
+async function queueAndCapture(coordinator: ReturnType<typeof createCoordinator>) {
+    const ends: PluginRunEnd[] = []
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, {
+        ...delivery,
+        record: () => ({ ...delivery.record(), async end(event: PluginRunEnd) { ends.push(event) } })
+    })
+    return ends
+}
+
 it('persists the agentic snapshot', async () => {
     const snapshots: { query: string; items: AgenticMemorySnapshotItem[] }[] =
         []
-    const captured = createCapturedLogger(false)
+    const captured = createCapturedLogger()
     const coordinator = createCoordinator({
         repository: {
             getLatestSnapshotByScope: async () => ({
@@ -217,53 +223,33 @@ it('persists the agentic snapshot', async () => {
         logger: captured.logger
     })
 
-    const ends: PluginRunEnd[] = []
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, {
-        ...delivery,
-        record: () => ({ ...delivery.record(), async end(event) { ends.push(event) } })
-    })
-    await waitFor(
-        () =>
-            captured.info.some((message) =>
-                message.includes('事件：召回快照已更新;')
-            ),
-        'agentic recall snapshot update'
-    )
+    const ends = await queueAndCapture(coordinator)
+    await waitFor(() => ends.length === 1, 'agentic recall snapshot update')
 
     assert.equal(snapshots.length, 1)
     assert.deepEqual(ends, [{ status: 'ok', summary: '已更新快照（+ 新增，- 删除）\n- previous context\n+ remembered context' }])
     const snapshot = createSnapshotItem('  remembered context  ')
     assert.equal(snapshots[0].query, JSON.stringify(snapshot.toolCallSummary))
     assert.deepEqual(snapshots[0].items, [snapshot])
-    assert.ok(
-        captured.info.some((message) => message.includes('remembered context'))
-    )
+    assert.deepEqual(captured.info, [])
 })
 
 it('keeps the previous snapshot when the agent passes', async () => {
     let snapshotWrites = 0
-    const captured = createCapturedLogger()
     const coordinator = createCoordinator({
         repository: {
             upsertSnapshot: async () => {
                 snapshotWrites += 1
             }
         },
-        run: async () => null,
-        logger: captured.logger
+        run: async () => null
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
-    await waitFor(
-        () =>
-            captured.info.some((message) =>
-                message.includes('事件：召回结束;')
-            ),
-        'agentic no-memory result'
-    )
+    const ends = await queueAndCapture(coordinator)
+    await waitFor(() => ends.length === 1, 'agentic no-memory result')
+    assert.deepEqual(ends, [{ status: 'ok', summary: '沿用当前快照' }])
 
     assert.equal(snapshotWrites, 0)
-
 })
 
 it('skips empty chat history without reading a snapshot or consuming the interval', async () => {
@@ -282,40 +268,29 @@ it('skips empty chat history without reading a snapshot or consuming the interva
     assert.equal(snapshotReads, 0)
     assert.equal(runCalls, 0)
 
-
     await coordinator.queue(coordinator.rules, scope, chatHistory, 101, delivery)
     await waitFor(() => runCalls === 1, 'first nonempty chat window')
 })
 
 it('skips recall when subModel is not configured', async () => {
     let runCalls = 0
-    const captured = createCapturedLogger()
     const coordinator = createCoordinator({
         run: async () => {
             runCalls += 1
             return createSnapshotItem('unused')
         },
-        subModel: '无',
-        logger: captured.logger
+        subModel: '无'
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
+    const ends = await queueAndCapture(coordinator)
+    assert.deepEqual(ends, [{ status: 'skipped', summary: '召回模型未配置' }])
 
     assert.equal(runCalls, 0)
-
-    assert.ok(
-        captured.info.some(
-            (message) =>
-                message.startsWith('事件：跳过记忆召回;') &&
-                message.includes('原因：召回模型未配置')
-        )
-    )
 })
 
 it('serializes recall runs for the same scope without persisted running state', async () => {
     let resolveRun: ((snapshot: null) => void) | undefined
     let runCalls = 0
-    const captured = createCapturedLogger()
     const pendingRun = new Promise<null>((resolve) => {
         resolveRun = resolve
     })
@@ -323,11 +298,10 @@ it('serializes recall runs for the same scope without persisted running state', 
         run: async () => {
             runCalls += 1
             return await pendingRun
-        },
-        logger: captured.logger
+        }
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
+    const ends = await queueAndCapture(coordinator)
     // 间隔已满足：第二次请求越过间隔检查，只能被运行锁拦下
     await coordinator.queue(coordinator.rules, scope, chatHistory, 101, delivery)
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -335,14 +309,7 @@ it('serializes recall runs for the same scope without persisted running state', 
 
     assert.ok(resolveRun)
     resolveRun(null)
-    await waitFor(
-        () =>
-            captured.info.some((message) =>
-                message.includes('事件：召回结束;')
-            ),
-        'serialized recall completion'
-    )
-
+    await waitFor(() => ends.length === 1, 'serialized recall completion')
 })
 
 it('logs the failure when the agentic executor throws', async () => {
@@ -489,7 +456,7 @@ it('cancels an in-flight recall without logging a failure', async () => {
     const coordinator = createCoordinator({
         logger: captured.logger,
 
-        run: async (_history, _logger, signal) => {
+        run: async (_history, signal) => {
             signalSeen = signal
             await new Promise((resolve, reject) =>
                 signal.addEventListener('abort', () => reject(signal.reason), {

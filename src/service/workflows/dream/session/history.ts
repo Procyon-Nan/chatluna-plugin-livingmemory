@@ -3,8 +3,6 @@ import type { ChatSpecMessage } from '@chatluna/ai'
 import type {} from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
 import { estimateMessageTokens } from '@chatluna/utils'
-import { formatLogScope, type LivingMemoryLogger } from '../../../logging/logger.ts'
-import { logMessageParts, ModelCallLogs } from '../../../logging/model_calls.ts'
 import { buildDreamHistorySummaryPrompts } from '../../../prompts/dream.ts'
 import { formatXmlBlock } from '../../../prompts/prompt_format.ts'
 import { textBlocks, type LivingMemoryChatHistory } from '../../tool_call.ts'
@@ -23,18 +21,14 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
     private readonly systemTokens: number
     private batchStart = 0
     private inputTokens: number | undefined
-    private compressions = 0
-    private readonly compressionLog: ModelCallLogs
 
     constructor(
         private readonly ctx: Context,
         private readonly model: string,
-        systemPrompt: string,
-        private readonly logger: LivingMemoryLogger
+        systemPrompt: string
     ) {
         // 系统词通过 chat.system 单独发送，计入预算一次。
         this.systemTokens = estimateMessageTokens({ content: textBlocks(systemPrompt) })
-        this.compressionLog = new ModelCallLogs(logger, 'dream-compression')
     }
 
     /** 记录上一轮模型上报的输入量；缺失或无效时保留上一次有效值。 */
@@ -68,7 +62,7 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
             this.inputTokens !== undefined &&
             this.inputTokens >= dreamCompressionThreshold
         ) {
-            await this.summarizeEarlierBatches(this.inputTokens, signal)
+            await this.summarizeEarlierBatches(signal)
         }
         signal?.throwIfAborted()
         const tokens = this.messages.reduce(
@@ -81,35 +75,24 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
         return this.messages
     }
 
-    private async summarizeEarlierBatches(
-        tokensBefore: number,
-        signal?: AbortSignal
-    ) {
+    private async summarizeEarlierBatches(signal?: AbortSignal) {
         if (this.batchStart === 0) {
             throw new Error(
                 '当前 Dream 批次已达到 200k，且没有可压缩的更早批次。'
             )
         }
         const earlier = this.messages.slice(0, this.batchStart)
-        const attempt = ++this.compressions
-        this.logger.diagnosticSummary((fields) => ({
-            event: 'Dream 上下文压缩开始',
-            detail: `${formatLogScope(fields)}; 压缩序号：${attempt}; 压缩前输入量：${tokensBefore} tokens`
-        }))
         const prompt = buildDreamHistorySummaryPrompts(JSON.stringify(earlier))
         signal?.throwIfAborted()
-        const visibleHistory = () => earlier.flatMap(message => logMessageParts(message)).join('\n')
         const run = this.ctx.chatluna.chat({
             model: this.model,
             system: prompt.systemPrompt,
             messages: [
                 { role: 'user', content: textBlocks(prompt.inputPrompt) }
-            ],
-            beforeDispatch: this.compressionLog.beforeDispatch(attempt, { displayText: text => text.replace(prompt.inputPrompt, visibleHistory) })
+            ]
         })
         using cancellation = signal && addAbortListener(signal, () => run.abort(signal.reason))
         const fold = await run
-        this.compressionLog.response(attempt, fold)
         signal?.throwIfAborted()
         const summary = fold.text.trim()
         if (!summary) {
@@ -127,9 +110,5 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
         this.batchStart = 1
         // 摘要请求的 usage 与保留的旧响应都不代表新上下文大小。
         this.inputTokens = undefined
-        this.logger.diagnosticSummary((fields) => ({
-            event: 'Dream 上下文压缩完成',
-            detail: `${formatLogScope(fields)}; 压缩序号：${attempt}; 压缩前输入量：${tokensBefore} tokens`
-        }))
     }
 }

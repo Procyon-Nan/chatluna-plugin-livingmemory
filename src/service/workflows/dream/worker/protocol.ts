@@ -5,15 +5,6 @@ import type {
     DreamRefineResult
 } from '../semantic/types.ts'
 
-export interface DreamWorkerProgress {
-    phase: 'bisect'
-    completed: number
-    total: number
-    elapsedMs: number
-}
-
-export type DreamWorkerProgressHandler = (progress: DreamWorkerProgress) => void
-
 export interface DreamWorkerError {
     name: string
     message: string
@@ -22,7 +13,7 @@ export interface DreamWorkerError {
 
 export type DreamWorkerCommand =
     | ({ type: 'refine' } & DreamRefineInput)
-    | ({ type: 'bisect'; reportProgress: boolean } & DreamBisectInput)
+    | ({ type: 'bisect' } & DreamBisectInput)
     | {
           type: 'ready'
       }
@@ -48,19 +39,11 @@ export type DreamWorkerResponse =
       }
     | {
           id: number
-          type: 'progress'
-          progress: DreamWorkerProgress
-      }
-    | {
-          id: number
           type: 'error'
           error: DreamWorkerError
       }
 
 export interface DreamWorkerRunner {
     refine(input: DreamRefineInput): Promise<DreamRefineResult>
-    bisect(
-        input: DreamBisectInput,
-        onProgress?: DreamWorkerProgressHandler
-    ): Promise<DreamBisectResult>
+    bisect(input: DreamBisectInput): Promise<DreamBisectResult>
 }

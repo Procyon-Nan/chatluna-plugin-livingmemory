@@ -1,3 +1,4 @@
+import type { Logger } from 'cordis'
 import { PostExtractionTrace } from './post_extraction_trace.ts'
 import type { TraceSpeakers } from '../trace_memory.ts'
 import type { ExtractionRecorder } from '../../memory/helpers.ts'
@@ -5,7 +6,6 @@ import { toError } from '../../shared/utils.ts'
 import { randomUUID } from 'node:crypto'
 import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryDreamService } from './service.ts'
-import type { LivingMemoryLogger } from '../../logging/logger.ts'
 import type { DreamTriggerResult } from '../../../contracts/workflows.ts'
 import { SerialTaskQueue } from '../../shared/serial_task_queue.ts'
 import type { DreamRunInput } from './types.ts'
@@ -24,7 +24,7 @@ export class LivingMemoryDreamCoordinator {
     constructor(
         private readonly dream: Pick<LivingMemoryDreamService, 'run'>,
         private readonly repository: DreamCoordinatorRepository,
-        private readonly logger: LivingMemoryLogger
+        private readonly logger: Pick<Logger, 'info' | 'warn' | 'error'>
     ) {}
 
     start(presetId: string): Promise<DreamTriggerResult> {
@@ -80,12 +80,7 @@ export class LivingMemoryDreamCoordinator {
         return this.tasks.run(presetId, signal => this.queue
             .run(presetId, () => run(signal))
             .catch((error) => {
-                this.logger.summary(
-                    'Dream 任务执行失败',
-                    `预设：${presetId}`,
-                    'error',
-                    error
-                )
+                this.logger.error(`Dream 任务执行失败，预设 ${presetId} %o`, error)
             }))
     }
 
@@ -99,19 +94,13 @@ export class LivingMemoryDreamCoordinator {
         const jobId = randomUUID()
         this.runningJobs.set(presetId, jobId)
         onStarted?.()
-        const logger = this.logger.with({
-            jobId,
-            presetId
-        })
         try {
-            logger.summary(
-                'Dream 开始',
-                `预设：${presetId}; 模式：${input.mode === 'full' ? 'Dream 流程' : '提取后整理'}`
-            )
-            const result = await this.dream.run(presetId, logger, signal, input)
+            if (input.mode === 'full') this.logger.info(`Dream 开始，预设 ${presetId}`)
+            const result = await this.dream.run(presetId, signal, input)
+            signal.throwIfAborted()
             if (input.mode === 'post-extraction') {
-                if (signal.aborted) void input.trace.run.end({ status: 'skipped', summary: '整理已取消' })
-                else input.trace.finish(result, input.memoryIds)
+                input.trace.finish(result, input.memoryIds)
+                if (result.status === 'completed') return
             }
             const outcomes = {
                 completed: { event: 'Dream 完成', level: 'info' },
@@ -120,26 +109,19 @@ export class LivingMemoryDreamCoordinator {
             } as const
             const outcome = outcomes[result.status]
             const lines = [
-                `预设：${presetId}`,
-                input.mode === 'full'
-                    ? `处理记忆：${result.processedCount}/${result.entryCount} 条; 批次：${result.batchCount} 批; 跳过：${result.skipped} 批`
-                    : `新记忆：${input.memoryIds.length} 条; 处理项次：${result.processedCount}/${result.entryCount}; 分组：${result.batchCount} 组; 未整理种子：${result.untouchedSeedIds.length} 条; 跳过：${result.skipped} 组`,
-                `操作统计：检查 ${result.kept} 条; 合并 ${result.merged} 次; 拆分 ${result.split} 次; 更新 ${result.updated} 条; 归档 ${result.archived} 条（含合并、拆分来源）`
+                `${input.mode === 'full' ? '全量整理' : '提取后整理'}，预设 ${presetId}`,
+                `处理记忆 ${result.processedCount}/${result.entryCount} 条，共 ${result.batchCount} 批，跳过 ${result.skipped} 批`,
+                `检查 ${result.kept} 条，合并 ${result.merged} 次，拆分 ${result.split} 次，更新 ${result.updated} 条，归档 ${result.archived} 条（含合并、拆分来源）`
             ]
             if (result.error) lines.push(`原因：${result.error}`)
-            logger.summary(outcome.event, lines, outcome.level)
+            this.logger[outcome.level]([outcome.event, ...lines].join('\n'))
         } catch (error) {
             if (input.mode === 'post-extraction') {
                 void input.trace.run.end(signal.aborted
                     ? { status: 'skipped', summary: '整理已取消' }
                     : { status: 'error', summary: '整理失败', error: toError(error).message })
             }
-            logger.summary(
-                'Dream 失败',
-                `预设：${presetId}; 任务：${jobId}`,
-                'error',
-                error
-            )
+            if (!signal.aborted) this.logger.error(`Dream 失败，预设 ${presetId}，任务 ${jobId} %o`, error)
         } finally {
             this.runningJobs.delete(presetId)
         }

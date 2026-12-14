@@ -4,10 +4,9 @@ import { getEventListeners } from 'node:events'
 import { estimateMessageTokens } from '@chatluna/utils'
 import type { Context } from 'cordis'
 import type { ChatOptions as ChatRequest } from '@chatluna/ai-runtime/ops'
-import { ModelId, ProviderId } from '@chatluna/symbol'
 import { Schema } from '@chatluna/schema'
 import type { ChatBlock, ChatToolCallBlock } from '@chatluna/message'
-import { LivingMemoryLogger } from '../src/service/logging/logger.ts'
+import { logger } from './workflow-test-utils.ts'
 import { buildDreamMemoryBatchPrompt } from '../src/service/prompts/dream.ts'
 import { DreamSessionHistory } from '../src/service/workflows/dream/session/history.ts'
 import { runDreamSession } from '../src/service/workflows/dream/session/runner.ts'
@@ -45,21 +44,6 @@ const cluster = (id: string): DreamBatch => ({
         }
     ]
 })
-
-const logger = () => {
-    const logs: string[] = []
-    return {
-        logs,
-        logger: new LivingMemoryLogger(
-            {
-                info: (value: string) => logs.push(value),
-                warn: () => {},
-                error: () => {}
-            },
-            () => true
-        )
-    }
-}
 
 const toolCall = (name: string, input: unknown, id: string) => {
     const block: ChatToolCallBlock = {
@@ -142,13 +126,11 @@ const createRun = (options: {
         }
     }
     const tools = [checked, update] as LivingMemoryLoopTool[]
-    const captured = logger()
     const ctx = {
+        logger,
         chatluna: {
             chat: async (request: ChatRequest) => {
                 requests.push(request)
-                await request.beforeDispatch?.({ system: request.system, messages: request.messages },
-                    { provider: ProviderId('test'), model: ModelId('test-model') }, { degradations: [] })
                 return options.respond(request, requests.length)
             }
         }
@@ -156,7 +138,6 @@ const createRun = (options: {
     return {
         requests,
         tools,
-        logs: captured.logs,
         run: (overrides: { signal?: AbortSignal } = {}) =>
             runDreamSession({
                 repository: { findMemoryIds: async () => [] },
@@ -169,7 +150,6 @@ const createRun = (options: {
                 speakers: [],
                 state,
                 tools,
-                logger: captured.logger,
                 ...overrides
             }),
         state
@@ -223,13 +203,9 @@ it('drives the dream conversation with stable prefixes and paired tools', async 
     await run.run()
 
     assert.equal(run.requests.length, 2)
-    const followUpLog = run.logs.filter(line => line.startsWith('事件：Dream模型调用;'))[1]!
-    assert.match(followUpLog, /living_memory_update_memory（结果已在工具日志中显示）/u)
-    assert.match(followUpLog, /living_memory_checked_memory（结果已在工具日志中显示）/u)
     const progress = userTexts(run.requests[1]).at(-1)!
     assert.match(progress, /当前批次尚未处理的记忆 ID：b\n/u)
     assert.doesNotMatch(progress, /本轮模型请求或工具执行失败|次模型调用内未完成/u)
-    assert.ok(!run.logs.some((log) => log.includes('Dream 本轮处理失败')))
     assert.deepEqual(getDreamCoverage(run.state), {
         targetCount: 2,
         processedCount: 2,
@@ -264,7 +240,7 @@ it('drives the dream conversation with stable prefixes and paired tools', async 
     }
 })
 
-it('logs the new result when compression removes an older call to the same tool', async () => {
+it('keeps the current tool result when compression removes an older call to the same tool', async () => {
     const run = createRun({
         batches: ['a', ['b', 'c']],
         respond: (request, index) => {
@@ -276,8 +252,9 @@ it('logs the new result when compression removes an older call to the same tool'
     })
     await run.run()
 
-    const lastRequest = run.logs.filter(line => line.startsWith('事件：Dream模型调用;')).at(-1)!
-    assert.match(lastRequest, /living_memory_checked_memory（结果已在工具日志中显示）/u)
+    const messages = JSON.stringify(run.requests.at(-1)!.messages)
+    assert.match(messages, /check-b/u)
+    assert.doesNotMatch(messages, /check-a/u)
 })
 
 it('keeps successful work, retries ineffective rounds and moves on after three consecutive failures', async () => {
@@ -307,15 +284,6 @@ it('keeps successful work, retries ineffective rounds and moves on after three c
     await run.run()
 
     assert.equal(run.requests.length, 8)
-    const requests = run.logs.filter(line => line.startsWith('事件：Dream模型调用;'))
-    assert.equal(requests.filter(line => line.includes('------------系统提示词------------')).length, 1)
-    assert.match(requests[1]!, /正文 b/u)
-    assert.doesNotMatch(requests[1]!, /正文 a/u)
-    assert.match(requests[2]!, /request failed/u)
-    assert.match(requests[5]!, /request failed/u)
-    const failures = run.logs.filter((log) => log.includes('Dream 本轮处理失败'))
-    assert.equal(failures.length, 2)
-    for (const failure of failures) assert.match(failure, /request failed/u)
     for (const nextRequest of [run.requests[2], run.requests[5]]) {
         assert.match(userTexts(nextRequest).at(-1)!, /request failed/u)
     }
@@ -381,27 +349,18 @@ it('stops further writes when cancelled between tools in one response', async ()
 })
 
 it('compresses only older batches and retains complete current input', async () => {
-    const { logger: capturedLogger, logs } = logger()
     const compressionRequests: ChatRequest[] = []
     const history = new DreamSessionHistory(
         {
             chatluna: {
                 chat: async (request: ChatRequest) => {
                     compressionRequests.push(request)
-                    // 框架可将系统提示词折入第一条用户消息。
-                    const content: ChatBlock[] = [{ type: 'text', text: `[system]\n${request.system}` }, ...request.messages[0]!.content]
-                    const model = { provider: ProviderId('test'), model: ModelId('test-model') }
-                    const folded = { messages: [{ role: 'user' as const, content }] }
-                    await request.beforeDispatch?.(folded, model, { degradations: ['system-to-user'] })
-                    await request.beforeDispatch?.({ system: request.system, messages: request.messages }, model, { degradations: [] })
-                    await request.beforeDispatch?.(folded, model, { degradations: ['system-to-user'] })
                     return textFold('早期结论与相关 ID')
                 }
             }
         } as unknown as Context,
         'test-model',
-        '固定系统',
-        capturedLogger
+        '固定系统'
     )
     history.startBatch('早期记忆')
     history.messages.push({
@@ -439,16 +398,8 @@ it('compresses only older batches and retains complete current input', async () 
         current
     )
     assert.equal(compressionRequests.length, 1)
-    assert.ok(logs.some(message => message.includes('Dream 上下文压缩模型调用') && message.includes('早期记忆')))
-    const dispatches = logs.filter(message => message.startsWith('事件：Dream 上下文压缩模型调用;'))
-    assert.equal(dispatches.length, 3)
-    assert.match(dispatches[0]!, /你负责压缩/u)
-    for (const retry of dispatches.slice(1)) assert.doesNotMatch(retry, /------------|早期记忆|你负责压缩/u)
-    assert.ok(logs.some(message => message.includes('Dream 上下文压缩模型响应') && message.includes('早期结论与相关 ID')))
     const compressionInput = JSON.stringify(compressionRequests[0]!.messages)
     assert.match(compressionInput, /历史压缩前的模型思考/u)
-    assert.doesNotMatch(logs.join('\n'), /历史压缩前的模型思考/u)
-    assert.ok(logs.some(message => message.includes('living_memory_checked_memory')))
     assert.ok(
         compressionInput.includes('早期记忆'),
         '压缩输入包含更早批次'
@@ -471,8 +422,7 @@ it('uses only reported input for the threshold, without local estimates', async 
             }
         } as unknown as Context,
         'test-model',
-        'system',
-        logger().logger
+        'system'
     )
     history.startBatch('旧'.repeat(310_000))
     history.startBatch('当前完整字段')
@@ -501,8 +451,7 @@ it('leaves old history intact after a failed compression', async () => {
             }
         } as unknown as Context,
         'test-model',
-        'system',
-        logger().logger
+        'system'
     )
     history.startBatch('早期记忆')
     history.startBatch('当前完整字段')
@@ -525,8 +474,7 @@ it('rejects oversized input instead of letting the host drop current batch messa
     const history = new DreamSessionHistory(
         { chatluna: { chat: async () => textFold('unused') } } as unknown as Context,
         'test-model',
-        'system',
-        logger().logger
+        'system'
     )
     history.startBatch('当前完整字段'.repeat(1000))
     history.messages.push({

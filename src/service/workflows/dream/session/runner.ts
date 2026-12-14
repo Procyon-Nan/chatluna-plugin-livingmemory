@@ -2,8 +2,6 @@ import { modelMemoryIds, withModelMemoryIds, type MemoryIdSource } from '../../.
 import type {} from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
 import type { PresetSpeakerRecord } from '../../../../contracts/memory.ts'
-import type { LivingMemoryLogger } from '../../../logging/logger.ts'
-import { formatLogScope } from '../../../logging/logger.ts'
 import {
     buildDreamMemoryBatchPrompt,
     buildDreamSystemPrompt,
@@ -39,7 +37,6 @@ interface DreamSessionRunInput {
     speakers: readonly PresetSpeakerRecord[]
     state: DreamSessionState
     tools: readonly LivingMemoryLoopTool[]
-    logger: LivingMemoryLogger
     signal?: AbortSignal
     loadBatch?: ((batch: DreamBatch) => Promise<
         | { entries: DreamBatch['entries']; speakers: PresetSpeakerRecord[] }
@@ -51,20 +48,19 @@ interface DreamSessionRunInput {
  * 每批最多 60 轮，由剩余记忆和本轮工具结果决定是否继续。
  */
 export async function runDreamSession(input: DreamSessionRunInput) {
-    const { ctx, model, maxTokenLimit, state, tools, logger, signal } = input
+    const { ctx, model, maxTokenLimit, state, tools, signal } = input
     signal?.throwIfAborted()
     const systemPrompt = buildDreamSystemPrompt(
         input.assistantLabel,
         input.presetPrompt,
         state.mode
     )
-    const history = new DreamSessionHistory(ctx, model, systemPrompt, logger)
+    const history = new DreamSessionHistory(ctx, model, systemPrompt)
     const loop = new LivingMemoryToolLoop({
         ctx,
         model,
         system: systemPrompt,
         tools,
-        logger,
         stage: 'dream',
         trace: state.trace?.run,
         history,
@@ -98,17 +94,12 @@ export async function runDreamSession(input: DreamSessionRunInput) {
             state,
             batch.entries.flatMap((entry) => entry.speakerKeys)
         )
-        const batchStartedAt = performance.now()
         const entries = await withSourceLabels(ctx, batch.entries)
         signal?.throwIfAborted()
         const modelEntries = await withModelMemoryIds(input.repository, input.presetId, entries)
         signal?.throwIfAborted()
         history.startBatch(buildDreamMemoryBatchPrompt(modelEntries, speakers))
         state.trace?.beginGroup(batch.entries, speakers)
-        logger.diagnosticSummary((fields) => ({
-            event: 'Dream 批次开始',
-            detail: `${formatLogScope(fields)}; 批次：${batch.id}; 总批次：${state.batches.length}; 记忆：${batch.entries.length} 条`
-        }))
 
         let ineffectiveRounds = 0
         for (let round = 1; round <= maxBatchRounds; round++) {
@@ -121,26 +112,14 @@ export async function runDreamSession(input: DreamSessionRunInput) {
                 effective = successfulTools.length > 0
             } catch (error) {
                 signal?.throwIfAborted()
-                logger.diagnosticSummary((fields) => ({
-                    event: 'Dream 本轮处理失败',
-                    detail: `${formatLogScope(fields)}; 批次：${batch.id}; 轮次：${round}; 原因：${formatErrorDetails(error)}`
-                }))
                 feedback = `本轮模型请求或工具执行失败：${formatErrorDetails(error)}`
             }
             signal?.throwIfAborted()
 
             const pendingAfter = pendingDreamMemoryIds(state)
             ineffectiveRounds = effective ? 0 : ineffectiveRounds + 1
-            logger.diagnosticSummary((fields) => ({
-                event: 'Dream 本轮处理完成',
-                detail: `${formatLogScope(fields)}; 批次：${batch.id}; 轮次：${round}; 已处理：${batch.entries.length - pendingAfter.length}/${batch.entries.length} 条; 连续无有效操作：${ineffectiveRounds} 轮`
-            }))
             if (pendingAfter.length === 0) {
                 state.trace?.endGroup()
-                logger.summary(
-                    'Dream 批次完成',
-                    `${formatLogScope({ presetId: input.presetId })}; 批次：${batch.id}; 处理记忆：${batch.entries.length} 条; 轮次：${round}; 耗时：${((performance.now() - batchStartedAt) / 1000).toFixed(3)} 秒`
-                )
                 break
             }
             const pendingRefs = await modelMemoryIds(input.repository, input.presetId, pendingAfter)
@@ -154,11 +133,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
                 recordSkippedDreamBatch(state, reason)
                 state.trace?.endGroup(`跳过剩余 ${pendingAfter.length} 条（${reason}）`)
                 feedback += `\n${reason}，跳过本批剩余记忆并进入下一批。`
-                logger.summary(
-                    'Dream 跳过批次剩余记忆',
-                    `预设：${input.presetId}; 批次：${batch.id}; 原因：${reason}; 已处理：${batch.entries.length - pendingAfter.length}/${batch.entries.length} 条; 跳过：${pendingAfter.length} 条`,
-                    'warn'
-                )
+                ctx.logger.warn(`Dream 跳过批次剩余记忆，预设 ${input.presetId}，批次 ${batch.id}，${reason}，跳过 ${pendingAfter.length} 条`)
             }
             history.appendUser(buildDreamTurnFeedbackPrompt(pendingForModel, feedback))
             if (skip) break

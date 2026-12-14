@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { Context } from 'cordis'
 import { MAX_MEMORY_KEYWORDS } from '../src/service/memory/entry_fields.ts'
 import { LivingMemoryExtractor } from '../src/service/workflows/extraction/extractor.ts'
-import { createResultToolChat, logger, toolFeedback } from './workflow-test-utils.ts'
+import { createResultToolChat, toolFeedback } from './workflow-test-utils.ts'
 
 const completeMemory = {
     type: 'fact',
@@ -36,8 +36,7 @@ const createExtraction = (
         extract: (input = 'input') =>
             new LivingMemoryExtractor(ctx, 'test-model').extract(
                 input,
-                { ...context, ...scope },
-                logger
+                { ...context, ...scope }
             )
     }
 }

@@ -7,7 +7,6 @@ import type {} from '@chatluna/permission'
 import type {} from '@chatluna/server'
 import type { LivingMemoryAdminService } from './admin_service.ts'
 import type { LivingMemoryRepository } from '../persistence/repository.ts'
-import type { LivingMemoryLogger } from '../logging/logger.ts'
 import type {
     LivingMemoryEntriesSnapshot,
     LivingMemoryEntryView,
@@ -41,7 +40,6 @@ const entryFields = {
 interface LivingMemoryWebUI {
     admin: LivingMemoryAdminService
     repository: LivingMemoryRepository
-    logger: LivingMemoryLogger
 }
 
 /**
@@ -366,7 +364,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         async ({ presetId }, action) => {
             await requireActionLevel(ctx, action, WRITE_LEVEL)
             await ui.admin.clearPresetData(presetId)
-            ui.logger.summary('已清空预设数据', `预设：${presetId}`, 'warn')
+            ctx.logger.warn(`已清空预设 ${presetId} 的数据`)
         }
     )
 }

@@ -22,7 +22,6 @@ import {
 } from './rebuild.ts'
 import type { LivingMemoryVectorIndexWorkerClient } from './worker_client.ts'
 import type { VectorIndexInspection } from './worker_protocol.ts'
-import type { LivingMemoryLogger } from '../logging/logger.ts'
 
 const VECTOR_STORAGE_ENGINE = 'pglite-pgvector' as const
 const GLOBAL_INDEX_JOB_PRESET = '*'
@@ -31,12 +30,13 @@ export interface LivingMemoryVectorIndexRepository
     extends
         VectorIndexRebuildRepository,
         VectorIndexReconcileRepository {
+    listEntryPresetIds(): Promise<string[]>
     countEntries(): Promise<number>
 }
 
 interface VectorIndexMaintenanceOptions {
     ctx: Context
-    config: { embeddingModel: string; debug: boolean }
+    config: { embeddingModel: string }
     repository: LivingMemoryVectorIndexRepository
     worker: () => LivingMemoryVectorIndexWorkerClient
     operationGate: VectorIndexOperationGate
@@ -54,7 +54,6 @@ interface VectorIndexMaintenanceOptions {
     onCurrentJobChanged: (jobId: string | null) => void
     onInspection: (inspection: VectorIndexInspection) => void
     onEmbeddingContext: (context: VectorIndexEmbeddingContext) => void
-    logger: LivingMemoryLogger
 }
 
 export class LivingMemoryVectorIndexMaintenance {
@@ -64,17 +63,14 @@ export class LivingMemoryVectorIndexMaintenance {
         label: string,
         presetId: string,
         reason: string,
-        operation: (id: string) => Promise<string>,
+        operation: (id: string) => Promise<void>,
         { id = randomUUID(), failureLevel = 'error' }: { id?: string; failureLevel?: 'warn' | 'error' } = {}
     ) {
-        const logger = this.options.logger.with({ jobId: id, presetId })
         this.options.onCurrentJobChanged(id)
         try {
-            logger.summary(label + '开始', `预设：${presetId}; 原因：${reason}`)
-            const detail = await operation(id)
-            logger.summary(label + '完成', `预设：${presetId}; ${detail}`)
+            await operation(id)
         } catch (error) {
-            logger.summary(label + '失败', `预设：${presetId}; 任务：${id}`, failureLevel, error)
+            this.options.ctx.logger[failureLevel](`${label}失败，预设 ${presetId}，任务 ${id}，${reason} %o`, error)
             if (failureLevel === 'error') throw error
         } finally {
             this.options.onCurrentJobChanged(null)
@@ -105,11 +101,7 @@ export class LivingMemoryVectorIndexMaintenance {
             GLOBAL_INDEX_JOB_PRESET,
             '启动或重建',
             async () => {
-                const { built } =
-                    await this.options.operationGate.runExclusive(() =>
-                        this.options.worker().buildDreamAnnIndex()
-                    )
-                return `近邻索引：${built ? '已构建' : '复用已有索引'}`
+                await this.options.operationGate.runExclusive(() => this.options.worker().buildDreamAnnIndex())
             },
             { failureLevel: 'warn' }
         )
@@ -119,7 +111,7 @@ export class LivingMemoryVectorIndexMaintenance {
         await this.runOperation('索引对账', presetId, reason, async () => {
             const { embeddings, dimension } =
                 await this.createEmbeddingContext()
-            const indexedCount = await this.options.operationGate.runExclusive(
+            await this.options.operationGate.runExclusive(
                 () =>
                     reconcileVectorIndexPreset({
                         presetId,
@@ -132,7 +124,6 @@ export class LivingMemoryVectorIndexMaintenance {
             )
             const inspection = await this.options.worker().inspect()
             this.options.onInspection(inspection)
-            return `处理记忆：${indexedCount} 条`
         }, { id })
     }
 
@@ -270,13 +261,6 @@ export class LivingMemoryVectorIndexMaintenance {
                     manifest,
                     rebuildDatabaseDirectory,
                     shouldStop: this.options.shouldStop,
-                    onProgress: async (progress) => {
-                        const detail = `已处理 ${progress.completed}/${progress.total} 条记忆`
-                        this.options.logger.diagnosticSummary(() => ({
-                            event: '索引重建进度',
-                            detail: `${detail}; 本批耗时：${(progress.batchDuration / 1000).toFixed(3)} 秒; 总耗时：${(progress.totalDuration / 1000).toFixed(3)} 秒`
-                        }))
-                    },
                     finalize: (transferCleanupOwnership) =>
                         operationGate.runExclusive(async () => {
                             await this.reconcileAllPresets(embeddings, dimension)
@@ -293,7 +277,6 @@ export class LivingMemoryVectorIndexMaintenance {
                         })
                 })
                 this.options.onInspection(inspection)
-                return `处理记忆：${inspection.indexedCount} 条`
             }
         )
     }
@@ -312,7 +295,6 @@ export class LivingMemoryVectorIndexMaintenance {
                 )
                 const inspection = await this.options.worker().inspect()
                 this.options.onInspection(inspection)
-                return `处理记忆：${inspection.indexedCount} 条`
             }
         )
     }

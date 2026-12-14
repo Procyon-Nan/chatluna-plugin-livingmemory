@@ -34,7 +34,6 @@ import { VectorIndexStatusStore } from './status_store.ts'
 import { VECTOR_INDEX_SCHEMA_VERSION } from './worker/schema.ts'
 import { LivingMemoryVectorIndexWorkerClient } from './worker_client.ts'
 import type { VectorIndexInspection } from './worker_protocol.ts'
-import type { LivingMemoryLogger } from '../logging/logger.ts'
 import {
     acquireVectorIndexGeneration,
     type LivingMemoryVectorIndexGeneration
@@ -77,10 +76,9 @@ export class LivingMemoryVectorIndexService
     private stopPromise: Promise<void> | null = null
 
     constructor(
-        ctx: Context,
-        private readonly config: { embeddingModel: string; debug: boolean },
+        private readonly ctx: Context,
+        config: { embeddingModel: string },
         private readonly repository: LivingMemoryVectorIndexRepository,
-        private readonly logger: LivingMemoryLogger,
         options: VectorIndexServiceOptions = {}
     ) {
         this.status = new VectorIndexStatusStore(() => ctx.emit('livingmemory/index-change'))
@@ -89,11 +87,7 @@ export class LivingMemoryVectorIndexService
         this.workerFactory = options.workerFactory ?? createDefaultWorker
         this.directorySwitch = new VectorIndexDirectorySwitch({
             reportWarning: (warning) =>
-                this.logger.summary(
-                    '索引目录维护提示',
-                    `原因：${warning}`,
-                    'warn'
-                )
+                this.ctx.logger.warn(`索引目录维护提示，${warning}`)
         })
 
         const indexDirectory = resolve(resolveChatlunaDataDir(process.cwd()), 'living-memory')
@@ -121,8 +115,7 @@ export class LivingMemoryVectorIndexService
                 this.status.applyInspection(inspection),
             onEmbeddingContext: (context) => {
                 this.embeddingContext = context
-            },
-            logger: this.logger
+            }
         })
     }
 
@@ -136,12 +129,7 @@ export class LivingMemoryVectorIndexService
         } catch (error) {
             const failure = toError(error)
             this.status.markUnavailable(failure.message)
-            this.logger.summary(
-                '向量索引启动失败',
-                '状态：暂停检索',
-                'error',
-                failure
-            )
+            this.ctx.logger.error('向量索引启动失败，暂停检索 %o', failure)
             throw error
         }
 
@@ -150,12 +138,7 @@ export class LivingMemoryVectorIndexService
             this.worker = this.workerFactory(
                 (error) => this.recordWorkerFailure(error),
                 (warning) =>
-                    this.logger.summary(
-                        '索引工作线程警告',
-                        '操作：维护向量索引',
-                        'warn',
-                        warning
-                    )
+                    this.ctx.logger.warn('索引工作线程警告 %o', warning)
             )
             const inspection = await this.worker.open(
                 this.databaseDirectory,
@@ -176,12 +159,7 @@ export class LivingMemoryVectorIndexService
         } catch (error) {
             const failure = toError(error)
             this.status.markUnavailable(failure.message)
-            this.logger.summary(
-                '向量索引启动失败',
-                '状态：暂停检索',
-                'error',
-                failure
-            )
+            this.ctx.logger.error('向量索引启动失败，暂停检索 %o', failure)
             try {
                 await this.disposeCurrentWorker()
             } finally {
@@ -640,12 +618,7 @@ export class LivingMemoryVectorIndexService
         try {
             await worker.dispose()
         } catch (error) {
-            this.logger.summary(
-                '索引工作线程关闭失败',
-                '操作：释放索引资源',
-                'warn',
-                error
-            )
+            this.ctx.logger.warn('索引工作线程关闭失败 %o', error)
         }
     }
 
@@ -671,22 +644,14 @@ export class LivingMemoryVectorIndexService
         }
         if (this.workerFailure === null) {
             if (state === 'unavailable') {
-                this.logger.summary(
-                    '向量索引服务异常',
-                    `状态：暂停检索; 原因：${failure.message}`,
-                    'error'
-                )
+                this.ctx.logger.error('向量索引服务异常，暂停检索 %o', failure)
             } else {
                 const stateLabel = {
                     building: '构建中',
                     ready: '就绪',
                     dirty: '待同步'
                 }[state]
-                this.logger.summary(
-                    '向量索引维护异常',
-                    `状态：${stateLabel}; 原因：${failure.message}`,
-                    'warn'
-                )
+                this.ctx.logger.warn(`向量索引维护异常，${stateLabel} %o`, failure)
             }
         }
     }
@@ -699,22 +664,14 @@ export class LivingMemoryVectorIndexService
             const inspection = await this.worker.inspect()
             this.status.applyInspection(inspection)
         } catch (error) {
-            this.logger.diagnosticSummary(() => ({
-                event: '索引故障后状态读取失败',
-                detail: `原因：${formatErrorDetails(error)}`
-            }))
+            this.ctx.logger.warn('索引故障后状态读取失败 %o', error)
         }
     }
 
     private recordWorkerFailure(error: Error) {
         this.workerFailure = error
         this.status.markUnavailable(error.message)
-        this.logger.summary(
-            '索引工作线程故障',
-            '状态：暂停检索',
-            'error',
-            error
-        )
+        this.ctx.logger.error('索引工作线程故障，暂停检索 %o', error)
     }
 
     private async waitForMaintenanceDuringStop() {

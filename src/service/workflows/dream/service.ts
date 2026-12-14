@@ -6,7 +6,6 @@ import type { PresetPersonaResolver } from '../../../contracts/memory.ts'
 import type { LivingMemoryConfig } from '../../../contracts/workflows.ts'
 import type { DreamVectorProvider } from '../../../contracts/vector_index.ts'
 import type { LivingMemoryMutationService } from '../../app/mutation_service.ts'
-import type { LivingMemoryLogger } from '../../logging/logger.ts'
 import { formatErrorDetails, isModelConfigured } from '../../shared/utils.ts'
 import { SerialTaskQueue } from '../../shared/serial_task_queue.ts'
 import { resolveScopeAssistantLabel } from '../../memory/helpers.ts'
@@ -74,7 +73,6 @@ export class LivingMemoryDreamService {
 
     async run(
         presetId: string,
-        logger: LivingMemoryLogger,
         signal?: AbortSignal,
         input: DreamRunInput = { mode: 'full' }
     ): Promise<DreamRunResult> {
@@ -119,7 +117,6 @@ export class LivingMemoryDreamService {
                     state.batches = await this.clusterer.buildClusters(
                         presetId,
                         entries,
-                        logger,
                         signal
                     )
                 })
@@ -156,7 +153,6 @@ export class LivingMemoryDreamService {
                     state,
                     tools,
                     repository: this.repository,
-                    logger,
                     ...(signal === undefined ? {} : { signal }),
                     loadBatch:
                         input.mode === 'post-extraction'

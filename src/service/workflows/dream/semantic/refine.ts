@@ -1,8 +1,7 @@
-import { buildDreamGraph, calculateDreamGraphObjective } from './graph.ts'
+import { buildDreamGraph } from './graph.ts'
 import {
     dreamBatchSize,
     type DreamPlanLabels,
-    type DreamRefineDiagnostics,
     type DreamRefineInput,
     type DreamRefineResult,
     type DreamSparseGraph
@@ -206,11 +205,6 @@ export const refineDreamPlan = (
     checkCancellation()
     return {
         plan,
-        finalObjective: calculateDreamGraphObjective(
-            graph,
-            plan,
-            checkCancellation
-        ),
         acceptedMoves,
         acceptedSwaps,
         edgeVisits,
@@ -222,7 +216,6 @@ export const refineDreamPlan = (
 export const refineDreamMemories = (
     input: DreamRefineInput
 ): DreamRefineResult => {
-    const startedAt = performance.now()
     const cancelled = new Int32Array(input.cancellation)
     const checkCancellation = () => {
         if (Atomics.load(cancelled, 0) !== 0)
@@ -234,44 +227,7 @@ export const refineDreamMemories = (
         input.candidates,
         checkCancellation
     )
-    const initialObjective = calculateDreamGraphObjective(
-        graph,
-        input.initial,
-        checkCancellation
-    )
-    const diagnostics: DreamRefineDiagnostics = {
-        graphComplete: true,
-        graphEdgeCount: graph.weights.length / 2,
-        initialObjective,
-        finalObjective: initialObjective,
-        acceptedMoves: 0,
-        acceptedSwaps: 0,
-        edgeVisits: 0,
-        hintEdgeVisits: 0,
-        refineMs: 0,
-        stopReason: 'empty-graph'
-    }
-    if (graph.weights.length === 0) {
-        return {
-            outcome: 'use-initial',
-            diagnostics: {
-                ...diagnostics,
-                refineMs: performance.now() - startedAt
-            }
-        }
-    }
-    const { plan, ...result } = refineDreamPlan(
-        graph,
-        input.initial,
-        checkCancellation
-    )
-    return {
-        outcome: 'refined',
-        plan,
-        diagnostics: {
-            ...diagnostics,
-            ...result,
-            refineMs: performance.now() - startedAt
-        }
-    }
+    if (graph.weights.length === 0) return { outcome: 'use-initial' }
+    const { plan } = refineDreamPlan(graph, input.initial, checkCancellation)
+    return { outcome: 'refined', plan }
 }

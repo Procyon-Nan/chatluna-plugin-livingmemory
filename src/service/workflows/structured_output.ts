@@ -6,8 +6,6 @@ import { ModelError, type ChatSpecMessage, type ChatToolCallBlock } from '@chatl
 import type { ChatResult } from '@chatluna/ai-runtime/ops'
 import type {} from '@chatluna/core'
 import type { LivingMemoryToolDoc } from '../prompts/memory_tools.ts'
-import { formatLogScope, type LivingMemoryLogger } from '../logging/logger.ts'
-import { ModelCallLogs, modelStageLabels } from '../logging/model_calls.ts'
 import { textBlocks } from './tool_call.ts'
 
 const structuredOutputMaxModelCalls = 3
@@ -23,7 +21,6 @@ interface StructuredOutputOptions<T> {
     validateResult?: (value: T) => string | undefined
     /** 数组被错误地写成字符串时，在修正提示里点名该字段。 */
     stringifiedArrayField?: string
-    logging: { logger: LivingMemoryLogger; stage: 'memory-extraction' | 'persona-card' | 'user-profile' }
 }
 
 type StructuredOutputResult<T> =
@@ -55,18 +52,15 @@ function readSubmission<T>(
 export async function invokeStructuredOutput<T>(
     options: StructuredOutputOptions<T>
 ): Promise<StructuredOutputResult<T>> {
-    const { logging: { logger, stage }, signal, tool } = options
+    const { signal, tool } = options
     const toolSpecs = [{ name: tool.name, description: tool.description, parameters: schemasteryToJsonSchemaNode(tool.schema) }]
     const input: ChatSpecMessage = { role: 'user', content: textBlocks(options.inputPrompt) }
     let messages = [input]
-    const log = new ModelCallLogs(logger, stage)
     for (let attempt = 1; ; attempt++) {
         signal?.throwIfAborted()
         const run = options.ctx.chatluna.chat({
             system: options.systemPrompt, messages, toolSpecs, toolChoice: 'required',
-            ...(options.model === undefined ? {} : { model: options.model }),
-            // 每次重试都保留首条输入，并以本次的纠正反馈替换上一轮反馈。
-            beforeDispatch: log.beforeDispatch(attempt, { newMessagesFrom: 1 })
+            ...(options.model === undefined ? {} : { model: options.model })
         })
         using cancellation = signal && addAbortListener(signal, () => run.abort(signal.reason))
         let fold: ChatResult
@@ -76,20 +70,8 @@ export async function invokeStructuredOutput<T>(
             signal?.throwIfAborted()
         }
         if (fold.finish.kind === 'error' || fold.finish.kind === 'aborted') throw new ModelError(fold.finish.failure)
-        log.response(attempt, fold)
         const submission = readSubmission(options, fold.toolCalls)
-        if (submission.parseError === null) return submission
-        logger.diagnosticSummary((fields) => ({
-            event: `${modelStageLabels[stage]}结果解析失败`,
-            detail: [
-                formatLogScope(fields),
-                `调用序号：${attempt}`,
-                `原因：${submission.parseError}`
-            ]
-                .filter(Boolean)
-                .join('; ')
-        }))
-        if (attempt === structuredOutputMaxModelCalls) return submission
+        if (submission.parseError === null || attempt === structuredOutputMaxModelCalls) return submission
         const correction = `提交失败：${submission.parseError}。请调用 ${tool.name} 一次，通过工具参数提交结果。`
         if (fold.toolCalls.length === 0) {
             messages = [input, { role: 'user', content: textBlocks(correction) }]

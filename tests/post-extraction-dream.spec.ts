@@ -14,7 +14,7 @@ import { LivingMemoryDreamCoordinator } from '../src/service/workflows/dream/coo
 import {
     createDreamRunResult,
     createMemoryEntry,
-    logger,
+    createCapturedLogger,
     scope,
     waitFor
 } from './workflow-test-utils.ts'
@@ -169,9 +169,10 @@ it('runs post-extraction Dream tasks in FIFO order', async () => {
     const first = new Promise<void>((resolve) => {
         release = resolve
     })
+    const captured = createCapturedLogger()
     const coordinator = new LivingMemoryDreamCoordinator(
         {
-            run: async (_presetId, _logger, _signal, input) => {
+            run: async (_presetId, _signal, input) => {
                 assert.ok(input?.mode === 'post-extraction')
                 started.push(input.memoryIds)
                 if (started.length === 1) await first
@@ -179,7 +180,7 @@ it('runs post-extraction Dream tasks in FIFO order', async () => {
             }
         },
         { countActiveEntries: async () => 1 },
-        logger
+        captured.logger
     )
     coordinator.queueAfterExtraction(scope.presetId, ['x'], record, new Map())
     coordinator.queueAfterExtraction(scope.presetId, ['y'], record, new Map())
@@ -195,4 +196,5 @@ it('runs post-extraction Dream tasks in FIFO order', async () => {
     coordinator.queueAfterExtraction(scope.presetId, ['z'], record, new Map())
     assert.deepEqual(started, [['x'], ['y']])
     assert.deepEqual(ended, ['提取后整理', '提取后整理'])
+    assert.deepEqual(captured.info, [])
 })

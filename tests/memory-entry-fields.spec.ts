@@ -11,7 +11,7 @@ import {
 import { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
 import { LivingMemoryExtractor } from '../src/service/workflows/extraction/extractor.ts'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
-import { createResultToolChat, logger } from './workflow-test-utils.ts'
+import { createResultToolChat } from './workflow-test-utils.ts'
 
 const keywordInput = () => [
     '  alpha  ',
@@ -78,8 +78,7 @@ it('applies shared field rules to extracted memories', async () => {
             presetId: 'preset-1',
             presetPrompt: '你是测试助手。',
             speakers: [{ speakerLabel: '张三', speakerKey: 'speaker-key' }]
-        },
-        logger
+        }
     )
 
     assert.equal(result.parseError, null)

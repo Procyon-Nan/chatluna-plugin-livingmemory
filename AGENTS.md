@@ -53,7 +53,6 @@ livingmemory/
 │   │   ├── conversation_hooks.ts # 对话钩子：本轮注入、回复后召回、旁听触发、实际交付等待、历史与预设消费边界
 │   │   ├── injection_trace.ts  # 按 Bot 回合汇总实际发出的注入内容并写入会话轨迹
 │   │   ├── app/                # 应用层组装：管理服务与命令、WebUI 数据面、启动与每日维护、变更服务、管理页视图
-│   │   ├── logging/            # 诊断日志构造、凭据脱敏与模型调用记录
 │   │   ├── memory/             # 字段规范化、说话人身份、来源消息、人设卡片
 │   │   │   ├── model_ids.ts   # 模型记忆 ID 的尾号展示、冲突识别与解析
 │   │   │   ├── conversation_sources.ts # 按当前实例的会话路由解析来源及显示名称

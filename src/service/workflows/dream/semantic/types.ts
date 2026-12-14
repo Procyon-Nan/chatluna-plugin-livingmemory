@@ -22,7 +22,6 @@ export interface DreamBisectInput {
 export interface DreamBisectResult {
     matrix: DreamVectorMatrix
     plan: DreamPlanLabels
-    elapsedMs: number
 }
 
 export interface DreamCandidates {
@@ -45,26 +44,6 @@ export interface DreamRefineInput extends DreamBisectInput {
     candidates: DreamCandidates
 }
 
-export interface DreamRefineDiagnostics {
-    graphComplete: boolean
-    graphEdgeCount: number
-    acceptedMoves: number
-    acceptedSwaps: number
-    edgeVisits: number
-    hintEdgeVisits: number
-    initialObjective: number
-    finalObjective: number
-    refineMs: number
-    stopReason: string
-}
-
 export type DreamRefineResult =
-    | {
-          outcome: 'use-initial'
-          diagnostics: DreamRefineDiagnostics
-      }
-    | {
-          outcome: 'refined'
-          plan: DreamPlanLabels
-          diagnostics: DreamRefineDiagnostics
-      }
+    | { outcome: 'use-initial' }
+    | { outcome: 'refined'; plan: DreamPlanLabels }

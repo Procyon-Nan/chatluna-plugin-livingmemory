@@ -52,15 +52,8 @@ class TestRebuildRepository {
         )
     }
 
-    async listEntryPresetIds() {
-        return [
-            ...new Set(this.sources.map((source) => source.presetId))
-        ].sort()
-    }
-
     async countEntriesByPreset(presetId: string) {
-        return this.sources.filter((source) => source.presetId === presetId)
-            .length
+        return this.sources.filter(source => source.presetId === presetId).length
     }
 
     async countEntries() {
@@ -165,7 +158,6 @@ const buildFormalIndex = async (options: {
             `vector-index.rebuild-${generation}`
         ),
         shouldStop: () => false,
-        onProgress: async () => {},
         finalize: async (transferCleanupOwnership) => {
             await client.validateAndCloseRebuildDatabase(
                 repository.sources.length
@@ -232,7 +224,6 @@ it('does not abort through the old worker after finalize takes cleanup ownership
             manifest: createManifest('finalize-failure'),
             rebuildDatabaseDirectory: 'unused',
             shouldStop: () => false,
-            onProgress: async () => {},
             finalize: async (transferCleanupOwnership) => {
                 transferCleanupOwnership()
                 throw finalizeError
@@ -276,7 +267,6 @@ it('aborts through the worker when finalize fails before taking cleanup ownershi
             manifest: createManifest('pre-transfer-failure'),
             rebuildDatabaseDirectory: 'unused',
             shouldStop: () => false,
-            onProgress: async () => {},
             finalize: async () => {
                 throw finalizeError
             }

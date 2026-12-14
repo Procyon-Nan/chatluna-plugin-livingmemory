@@ -3,8 +3,6 @@ import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 import { LivingMemoryMaintenance } from '../src/service/app/maintenance.ts'
 import { LivingMemoryMutationService } from '../src/service/app/mutation_service.ts'
 import type { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
-import type { LivingMemoryMutationService as MutationService } from '../src/service/app/mutation_service.ts'
-import { createCapturedLogger } from './workflow-test-utils.ts'
 import type { MemoryEntryRecord } from '../src/contracts/memory.ts'
 
 const DAY = 86_400_000
@@ -22,21 +20,12 @@ const maintenanceOf = (
     ctx: Parameters<Parameters<typeof withLivingMemoryRepository>[0]>[0],
     repository: LivingMemoryRepository
 ) => {
-    const captured = createCapturedLogger()
     const mutations = new LivingMemoryMutationService(
         repository,
         silentIndex as never,
-        captured.logger
-    ) as LivingMemoryMutationService & MutationService
-    return {
-        maintenance: new LivingMemoryMaintenance(ctx, {
-            repository,
-            mutations,
-            logger: captured.logger
-        }),
-        info: captured.info,
-        warnings: captured.warnings
-    }
+        ctx.logger
+    )
+    return new LivingMemoryMaintenance(ctx, { repository, mutations })
 }
 
 it('deletes an archived entry only after its importance-weighted decay', async () => {
@@ -70,7 +59,7 @@ it('deletes an archived entry only after its importance-weighted decay', async (
         await create('inside-grace', 'archived', 3 * DAY, 0)
         await create('active', 'active', 400 * DAY, 1)
 
-        const { maintenance } = maintenanceOf(ctx, repository)
+        const maintenance = maintenanceOf(ctx, repository)
         maintenance.queueStartupArchivedCleanup()
         await maintenance.settled()
 

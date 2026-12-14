@@ -1,3 +1,4 @@
+import type { Logger } from 'cordis'
 import type { PluginRun } from '@chatluna/conversations'
 import { diffArrays } from 'diff'
 import { PresetTasks } from '../preset_tasks.ts'
@@ -5,7 +6,6 @@ import { isCustomConversation, type RouteSettings } from '../../../routing.ts'
 import { isModelConfigured, toError } from '../../shared/utils.ts'
 import { SerialTaskQueue } from '../../shared/serial_task_queue.ts'
 import { memorySourceId, scopeKey, snapshotScopeOf } from '../../memory/helpers.ts'
-import { formatLogBlock, formatLogScope, type LivingMemoryLogger } from '../../logging/logger.ts'
 import { renderSnapshotText } from '../../memory/snapshot/snapshot_text.ts'
 import { renderLivingMemoryTranscript } from '../../transcript/transcript_renderer.ts'
 import type { LivingMemoryAgenticRecallExecutor } from './agentic_recall.ts'
@@ -42,7 +42,7 @@ export class LivingMemoryRecallCoordinator {
         private readonly messageLog: RecallMessageLog,
         private readonly repository: RecallWorkflowRepository,
         private readonly agenticRecall: RecallAgenticExecutor,
-        private readonly logger: LivingMemoryLogger
+        private readonly logger: Pick<Logger, 'warn'>
     ) {}
 
     async queue(
@@ -59,10 +59,6 @@ export class LivingMemoryRecallCoordinator {
         }
         if (!isModelConfigured(this.subModel)) {
             skip('召回模型未配置')
-            this.logger.diagnosticSummary(() => ({
-                event: '跳过记忆召回',
-                detail: `${formatLogScope(scope)}; 原因：召回模型未配置`
-            }))
             return
         }
 
@@ -81,10 +77,6 @@ export class LivingMemoryRecallCoordinator {
             if (window.pending || messagesSinceRecall < settings.recallIntervalMessages) {
                 const reason = window.pending ? '上一次召回仍在进行' : '等待召回'
                 skip(`${reason} · ${progress}`)
-                this.logger.diagnosticSummary(() => ({
-                    event: '跳过记忆召回',
-                    detail: `${formatLogScope(scope)}; 原因：${reason}; 召回消息阈值：${progress}`
-                }))
                 return
             }
         }
@@ -92,7 +84,6 @@ export class LivingMemoryRecallCoordinator {
         const recallScope = sourceId ? { ...scope, conversationId: sourceId } : scope
         const input = renderLivingMemoryTranscript(chatHistory)
         const trace = record('记忆召回')
-        const runLogger = this.logger.with({ ...scope })
         window.anchor = currentPosition
         const snapshotScope = snapshotScopeOf(scope, settings)
         const controller = new AbortController()
@@ -100,7 +91,7 @@ export class LivingMemoryRecallCoordinator {
             const signal = AbortSignal.any([controller.signal, presetSignal])
             try {
                 await this.snapshotUpdates.run(snapshotKey(snapshotScope), () =>
-                    this.run(settings, recallScope, snapshotScope, input, runLogger, signal, trace)
+                    this.run(settings, recallScope, snapshotScope, input, signal, trace)
                 )
             } catch (error) {
                 delete window.anchor
@@ -109,7 +100,7 @@ export class LivingMemoryRecallCoordinator {
                     return
                 }
                 void trace.end({ status: 'error', summary: '召回失败', error: toError(error).message })
-                runLogger.summary('记忆召回失败', fields => formatLogScope(fields), 'warn', error)
+                this.logger.warn(`记忆召回失败，预设 ${scope.presetId}，会话 ${scope.conversationId} %o`, error)
             } finally {
                 delete window.pending
             }
@@ -147,7 +138,6 @@ export class LivingMemoryRecallCoordinator {
         scope: MemoryScope,
         snapshotScope: SnapshotScope,
         input: string,
-        logger: LivingMemoryLogger,
         signal: AbortSignal,
         trace: PluginRun
     ) {
@@ -170,29 +160,17 @@ export class LivingMemoryRecallCoordinator {
                     [item]
                 )
             },
-            logger,
             signal,
             trace
         )
         signal.throwIfAborted()
         if (updatedSnapshot === null) {
             void trace.end({ status: 'ok', summary: '沿用当前快照' })
-            logger.summary(
-                '召回结束',
-                `${formatLogScope(scope)}; 结果：沿用当前快照`
-            )
             return
         }
 
         const updatedText = renderSnapshotText([updatedSnapshot])
         void trace.end({ status: 'ok', summary: snapshotDiff(snapshotLines, updatedText) })
-        logger.summary(
-            '召回快照已更新',
-            [
-                `${formatLogScope(scope)}; 命中记忆：${updatedSnapshot.matchedMemories.length} 条`,
-                formatLogBlock({ title: '召回快照', value: updatedText })
-            ].join('\n')
-        )
     }
 }
 

@@ -1,10 +1,8 @@
 import { dreamBatchSize, type DreamBisectInput } from './types.ts'
 
 export const bisectDreamMemories = (
-    { matrix, cancellation }: DreamBisectInput,
-    onProgress?: (completed: number, total: number) => void
+    { matrix, cancellation }: DreamBisectInput
 ) => {
-    const startedAt = performance.now()
     const cancelled = new Int32Array(cancellation)
     const checkCancellation = () => {
         if (Atomics.load(cancelled, 0) !== 0) {
@@ -78,7 +76,6 @@ export const bisectDreamMemories = (
         if (groups === 1) {
             for (const row of members) labels[row] = nextLabel
             sizes[nextLabel++] = members.length
-            onProgress?.(nextLabel, clusterCount)
             continue
         }
         const leftGroups = Math.floor(groups / 2)
@@ -169,7 +166,6 @@ export const bisectDreamMemories = (
     checkCancellation()
     return {
         matrix,
-        plan: { labels, sizes, clusterCount },
-        elapsedMs: performance.now() - startedAt
+        plan: { labels, sizes, clusterCount }
     }
 }

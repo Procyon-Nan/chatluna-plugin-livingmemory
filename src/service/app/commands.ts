@@ -5,7 +5,6 @@ import type { LivingMemoryAdminService } from './admin_service.ts'
 import { activePresetOf } from '../../routing.ts'
 import { snapshotScopeOf } from '../memory/helpers.ts'
 import type { LivingMemoryRecallCoordinator } from '../workflows/recall/coordinator.ts'
-import { formatLogScope } from '../logging/logger.ts'
 
 const COMMAND_AUTHORITY = 3
 
@@ -112,11 +111,7 @@ export const livingMemoryCommands = (
                 return '操作取消'
             }
             const result = await admin.archiveMemories(preset, memoryIds)
-            ctx.logger.info(
-                'livingmemory archived by command: %s; archived=%d',
-                formatLogScope({ presetId: preset }),
-                result.archived
-            )
+            ctx.logger.info(`预设 ${preset} 通过指令归档了 ${result.archived} 条记忆`)
             return `已归档 ${result.archived} 条记忆`
         }
     )

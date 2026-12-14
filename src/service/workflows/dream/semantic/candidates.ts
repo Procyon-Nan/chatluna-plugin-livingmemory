@@ -27,7 +27,6 @@ export const collectDreamCandidates = async ({
     initial: DreamPlanLabels
     signal?: AbortSignal | undefined
 }) => {
-    const startedAt = performance.now()
     const { entryCount, dimension } = matrix
     const candidates: DreamCandidates = {
         q: Math.min(dreamNeighborCount, entryCount - 1),
@@ -156,7 +155,6 @@ export const collectDreamCandidates = async ({
     signal?.throwIfAborted()
     return {
         candidates: stopReason ? undefined : candidates,
-        candidateMs: performance.now() - startedAt,
         queriedRows,
         fullCandidateRows,
         directedCandidateCount,

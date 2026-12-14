@@ -2,10 +2,8 @@ import assert from 'node:assert/strict'
 import type { PluginRun, PluginRunCall, PluginRunResult } from '@chatluna/conversations'
 import type { Context } from 'cordis'
 import type { ChatOptions as ChatInvocation, ChatResult } from '@chatluna/ai-runtime/ops'
-import { ModelId, ProviderId } from '@chatluna/symbol'
 import type { ChatBlock, ChatSpecMessage, ChatToolCallBlock } from '@chatluna/message'
 import { deepFreeze } from '@chatluna/utils/kit'
-import { LivingMemoryLogger } from '../src/service/logging/logger.ts'
 import type {
     LivingMemorySearchInput,
     LivingMemorySearchResult,
@@ -110,17 +108,11 @@ const createHarness = (options: HarnessOptions) => {
     const responses = [...options.responses]
     const invocations: ChatInvocation[] = []
     const searchInvocations: SearchInvocation[] = []
-    const debugMessages: string[] = []
 
     const ctx = {
         chatluna: {
             chat: async (request: ChatInvocation) => {
                 invocations.push(deepFreeze(request))
-                await request.beforeDispatch?.({
-                    system: `框架转换后：${request.system}`,
-                    messages: request.messages,
-                    ...(request.toolSpecs && { tools: request.toolSpecs })
-                }, { provider: ProviderId('test'), model: ModelId('model') }, { degradations: [] })
                 const next = responses.shift()
                 if (next === undefined) throw new Error('missing fake response')
                 if (next instanceof Error) throw next
@@ -141,15 +133,9 @@ const createHarness = (options: HarnessOptions) => {
     } as unknown as LivingMemorySearchEngine
 
     const executor = new LivingMemoryAgenticRecallExecutor(ctx, config, searchEngine)
-    const logger = new LivingMemoryLogger({
-        info: (message: unknown) => debugMessages.push(String(message)),
-        warn: () => {},
-        error: () => {}
-    } as never, () => true)
     const saved: string[] = []
     return {
         invocations,
-        debugMessages,
         searchInvocations,
         saved,
         run: (trace: PluginRun = { async call() {}, async result() {}, async end() {} }) =>
@@ -160,7 +146,7 @@ const createHarness = (options: HarnessOptions) => {
                 [],
                 async (item) => {
                     saved.push(item.finalText)
-                }, logger, new AbortController().signal, trace
+                }, new AbortController().signal, trace
             )
     }
 }
@@ -223,19 +209,6 @@ it('runs one search then commits the snapshot', async () => {
     assert.equal(input.split('记忆查询').length - 1, 1)
     assert.equal(harness.invocations.length, 2)
     assert.match(JSON.stringify(harness.invocations[1]?.messages), /搜索前的模型思考/u)
-    assert.doesNotMatch(harness.debugMessages.join('\n'), /搜索前的模型思考|工具之外的旁白/u)
-    assert.ok(harness.debugMessages.some(message => message.startsWith('事件：召回工具结果;') &&
-        message.includes(memoryUpdateSnapshotTool.name) && message.includes('执行成功')))
-    const calls = harness.debugMessages.filter(message => message.startsWith('事件：召回模型调用;'))
-    assert.equal(calls.length, 2)
-    assert.match(calls[0]!, /框架转换后：/u)
-    assert.doesNotMatch(calls[0]!, /content-memory-1/u)
-    assert.doesNotMatch(calls[1]!, /框架转换后：|<chat_history>| · assistant------------/u)
-    assert.match(calls[1]!, /living_memory_search（结果已在工具日志中显示）/u)
-    const searchResults = harness.debugMessages.filter(message => message.includes('content-memory-1'))
-    assert.equal(searchResults.length, 1)
-    assert.match(searchResults[0]!, /^事件：召回工具结果;/u)
-    assert.ok(harness.debugMessages.some(message => message.startsWith('事件：召回模型响应;') && message.includes(memorySearchTool.name)))
     assert.equal(harness.invocations[0]?.model, config.subModel)
     assert.equal(harness.invocations[0]?.toolChoice, 'required')
     assert.match(String(harness.invocations[0]?.system), /你是助手&lt;&amp;/u)

@@ -8,7 +8,6 @@ import type {} from '@cordisjs/plugin-loader'
 import type {} from '@chatluna/tool'
 import { LivingMemoryMutationService } from './service/app/mutation_service.ts'
 import { LivingMemoryMemoryProviders } from './service/app/memory_providers.ts'
-import { LivingMemoryLogger } from './service/logging/logger.ts'
 import { registerLivingMemoryTools } from './service/memory/tools/index.ts'
 import { defineLivingMemoryTables, dropLegacyJobTable } from './service/persistence/tables.ts'
 import { LivingMemoryRepository } from './service/persistence/repository.ts'
@@ -60,8 +59,7 @@ export const DEFAULT_CONFIG: LivingMemoryServiceConfig = {
         'living_memory_get_messages',
         'living_memory_create_memory'
     ],
-    memoryCreateToolMaxMemories: 10,
-    debug: false
+    memoryCreateToolMaxMemories: 10
 }
 
 export default class LivingmemoryService extends Service {
@@ -78,7 +76,6 @@ export default class LivingmemoryService extends Service {
     readonly admin: LivingMemoryAdminService
     readonly maintenance: LivingMemoryMaintenance
     readonly providers: LivingMemoryMemoryProviders
-    readonly logger: LivingMemoryLogger
     private readonly conversationHooks: LivingMemoryConversationHooks
     private readonly dreamWorker: LivingMemoryDreamWorkerClient
     private config: LivingMemoryServiceConfig
@@ -87,21 +84,19 @@ export default class LivingmemoryService extends Service {
         super(ctx, serviceName)
         this.config = config
         defineLivingMemoryTables(ctx)
-        this.logger = new LivingMemoryLogger(ctx.logger('livingmemory'), () => this.config.debug)
         this.repository = new LivingMemoryRepository(ctx)
         this.history = new LivingMemoryChatHistory(ctx.chat_observer)
-        this.vectorIndex = new LivingMemoryVectorIndexService(ctx, config, this.repository, this.logger)
+        this.vectorIndex = new LivingMemoryVectorIndexService(ctx, config, this.repository)
         this.mutations = new LivingMemoryMutationService(
             this.repository,
             this.vectorIndex,
-            this.logger
+            ctx.logger
         )
         this.searchEngine = new LivingMemorySearchEngine(
             ctx,
             config,
             this.repository,
-            this.vectorIndex,
-            this.logger
+            this.vectorIndex
         )
         this.providers = new LivingMemoryMemoryProviders({
             repository: this.repository,
@@ -111,19 +106,17 @@ export default class LivingmemoryService extends Service {
         this.presetPersona = new LivingMemoryPresetPersonaService(
             ctx,
             config,
-            this.repository,
-            this.logger
+            this.repository
         )
         this.userProfiles = new LivingMemoryUserProfileService(
             ctx,
             config,
             this.repository,
-            this.logger,
             this.presetPersona
         )
         this.dreamWorker = new LivingMemoryDreamWorkerClient({
             onFailure: (error) =>
-                this.logger.summary('Dream 工作线程故障', '操作：执行分组任务', 'error', error)
+                ctx.logger.error('Dream 工作线程故障 %o', error)
         })
         const dream = new LivingMemoryDreamService(
             ctx,
@@ -145,14 +138,14 @@ export default class LivingmemoryService extends Service {
         this.dreamCoordinator = new LivingMemoryDreamCoordinator(
             dream,
             this.repository,
-            this.logger
+            ctx.logger
         )
         this.recallCoordinator = new LivingMemoryRecallCoordinator(
             config.subModel,
             this.history,
             this.repository,
             new LivingMemoryAgenticRecallExecutor(ctx, config, this.searchEngine),
-            this.logger
+            ctx.logger
         )
         this.extractionCoordinator = new LivingMemoryExtractionCoordinator(
             this.history,
@@ -160,7 +153,7 @@ export default class LivingmemoryService extends Service {
             new LivingMemoryMessageFormatter(),
             new LivingMemoryExtractor(ctx, config.mainModel),
             this.presetPersona,
-            this.logger,
+            ctx.logger,
             (presetId, { memories, speakers }, enableAutoDream, record) => {
                 if (enableAutoDream) {
                     this.dreamCoordinator.queueAfterExtraction(presetId, memories.map(entry => entry.id), record, speakers)
@@ -176,7 +169,6 @@ export default class LivingmemoryService extends Service {
             extraction: this.extractionCoordinator,
             userProfiles: this.userProfiles,
             repository: this.repository,
-            logger: this.logger,
             settingsOf: (...args) => routeSettings(ctx, ...args)
         })
         this.admin = new LivingMemoryAdminService({
@@ -202,8 +194,7 @@ export default class LivingmemoryService extends Service {
         })
         this.maintenance = new LivingMemoryMaintenance(ctx, {
             repository: this.repository,
-            mutations: this.mutations,
-            logger: this.logger
+            mutations: this.mutations
         })
     }
 
@@ -260,8 +251,7 @@ export default class LivingmemoryService extends Service {
     private registerWebUI() {
         const ui = {
             admin: this.admin,
-            repository: this.repository,
-            logger: this.logger
+            repository: this.repository
         }
         this.ctx.plugin({
             name: 'livingmemory-webui',

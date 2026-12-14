@@ -1,6 +1,6 @@
 import type { ChatOptions } from '@chatluna/ai-runtime/ops'
 import assert from 'node:assert/strict'
-import { CallId, ModelId, ProviderId } from '@chatluna/symbol'
+import { CallId } from '@chatluna/symbol'
 import type { ChatBlock, ChatToolCallBlock } from '@chatluna/ai'
 import type {
     AgenticMemorySnapshotItem,
@@ -8,24 +8,19 @@ import type {
     MemoryScope
 } from '../src/contracts/memory.ts'
 import type { DreamRunResult } from '../src/service/workflows/dream/types.ts'
-import { LivingMemoryLogger } from '../src/service/logging/logger.ts'
+import type { Logger } from 'cordis'
 
-export const logger = new LivingMemoryLogger(
-    { info: () => {}, warn: () => {}, error: () => {} } as never,
-    () => true
-)
+export const logger = { info() {}, warn() {}, error() {} } as unknown as Logger
 
 export function createResultToolChat(toolName: string, nextResponse: () => unknown) {
     const calls: (ChatOptions & { prompt: string; system: string })[] = []
     const chat = async (request: ChatOptions) => {
-        const { system, messages, model, beforeDispatch, toolSpecs, toolChoice } = request
+        const { system, messages, toolSpecs, toolChoice } = request
         assert.deepEqual(toolSpecs?.map(spec => spec.name), [toolName])
         assert.equal(toolChoice, 'required')
         const input = messages[0]?.content[0]
         if (input?.type !== 'text') throw new Error('expected a text prompt')
         calls.push({ ...request, system: system ?? '', prompt: input.text })
-        await beforeDispatch?.({ messages, tools: toolSpecs, toolChoice, ...(system && { system }) },
-            { provider: ProviderId('test'), model: ModelId(model ?? 'default') }, { degradations: [] })
         const response = await nextResponse()
         if (response === undefined) throw new Error('missing fake model response')
         if (response instanceof Error) throw response
@@ -46,19 +41,16 @@ export function toolFeedback({ messages }: ChatOptions) {
     return messages.flatMap(message => message.content).filter(block => block.type === 'tool-result')
 }
 
-export const createCapturedLogger = (debugEnabled = true) => {
+export const createCapturedLogger = () => {
     const info: string[] = []
     const warnings: unknown[][] = []
     const errors: unknown[][] = []
     return {
-        logger: new LivingMemoryLogger(
-            {
-                info: (message: unknown) => info.push(String(message)),
-                warn: (...args: unknown[]) => warnings.push(args),
-                error: (...args: unknown[]) => errors.push(args)
-            } as never,
-            () => debugEnabled
-        ),
+        logger: {
+            info: (message: unknown) => info.push(String(message)),
+            warn: (...args: unknown[]) => warnings.push(args),
+            error: (...args: unknown[]) => errors.push(args)
+        } as unknown as Logger,
         info,
         warnings,
         errors

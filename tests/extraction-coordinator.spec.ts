@@ -78,7 +78,7 @@ const createHarness = (
     const traces: CoordinatorHarness['traces'] = []
     const queued: string[][] = []
     const dreamFlags: boolean[] = []
-    const captured = createCapturedLogger(false)
+    const captured = createCapturedLogger()
     let extractorCalls = 0
     const extractorInputs: string[] = []
     let extractorSignal: AbortSignal | undefined
@@ -129,7 +129,7 @@ const createHarness = (
         }) as never
     }
     const extractor = {
-        extract: async (input: string, _context: unknown, _logger: unknown, signal?: AbortSignal) => {
+        extract: async (input: string, _context: unknown, signal?: AbortSignal) => {
             extractorCalls += 1
             extractorInputs.push(input)
             extractorSignal = signal

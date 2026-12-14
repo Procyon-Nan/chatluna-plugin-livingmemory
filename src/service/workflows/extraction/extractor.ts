@@ -11,7 +11,6 @@ import { normalizeMemoryKeywords } from '../../memory/entry_fields.ts'
 import { invokeStructuredOutput } from '../structured_output.ts'
 import { resolveScopeAssistantLabel } from '../../memory/helpers.ts'
 import { resolveSpeakerKeysByLabels } from '../../memory/speaker_identity.ts'
-import type { LivingMemoryLogger } from '../../logging/logger.ts'
 
 export type LivingMemoryExtractionSkipReason =
     | 'model-not-configured'
@@ -44,7 +43,6 @@ export class LivingMemoryExtractor {
     async extract(
         input: string,
         context: LivingMemoryExtractionContext,
-        logger: LivingMemoryLogger,
         signal?: AbortSignal
     ): Promise<LivingMemoryExtractionResult> {
         signal?.throwIfAborted()
@@ -88,8 +86,7 @@ export class LivingMemoryExtractor {
                     return error.message
                 }
             },
-            stringifiedArrayField: 'memories',
-            logging: { logger, stage: 'memory-extraction' }
+            stringifiedArrayField: 'memories'
         })
         const extracted =
             result.value?.memories.map((item): AttributedMemoryItem => {

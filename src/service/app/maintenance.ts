@@ -2,7 +2,6 @@ import type { Context } from 'cordis'
 import type {} from '@cordisjs/plugin-timer'
 import type { LivingMemoryRepository } from '../persistence/repository.ts'
 import type { LivingMemoryMutationService } from './mutation_service.ts'
-import type { LivingMemoryLogger } from '../logging/logger.ts'
 
 const DAY_MS = 86_400_000
 
@@ -11,7 +10,6 @@ export const LIVING_MEMORY_MAINTENANCE_INTERVAL = DAY_MS
 export interface LivingMemoryMaintenanceDeps {
     repository: LivingMemoryRepository
     mutations: LivingMemoryMutationService
-    logger: LivingMemoryLogger
 }
 
 /** 启动后和每日定时清理过期归档记忆。 */
@@ -64,18 +62,10 @@ export class LivingMemoryMaintenance {
                 deleted += result.deleted
             }
             if (deleted > 0) {
-                this.deps.logger.summary(
-                    '过期归档记忆清理完成',
-                    `删除记忆：${deleted} 条`
-                )
+                this.ctx.logger.info(`已清理 ${deleted} 条过期归档记忆`)
             }
         } catch (error) {
-            this.deps.logger.summary(
-                '过期归档记忆清理失败',
-                `触发方式：${trigger === 'startup' ? '启动维护' : '定时维护'}`,
-                'warn',
-                error
-            )
+            this.ctx.logger.warn(`过期归档记忆清理失败，${trigger === 'startup' ? '启动维护' : '定时维护'} %o`, error)
         }
     }
 }

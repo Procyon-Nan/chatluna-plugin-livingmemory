@@ -54,9 +54,11 @@ const createHit = (
 
 /** rerank 逐条查询调用，返回与 documents 同序的分数。 */
 const createRerankerContext = (
-    rerank: (query: string, documents: string[]) => Promise<number[]>
+    rerank: (query: string, documents: string[]) => Promise<number[]>,
+    log = logger
 ) =>
     ({
+        logger: log,
         chatluna: {
             rerank: async (query: string, documents: string[]) => ({
                 scores: await rerank(query, documents)
@@ -93,8 +95,7 @@ it('uses the vector index for hybrid search and restores hit order', async () =>
             rerankModel: '无'
         },
         createRepository([createEntry('memory-a'), createEntry('memory-b')]),
-        vectorSearch,
-        logger
+        vectorSearch
     )
 
     const results = await engine.searchMemoriesDetailed('preset-a', {
@@ -134,8 +135,7 @@ it('fails when an index hit no longer exists in the memory repository', async ()
             rerankModel: '无'
         },
         createRepository([]),
-        vectorSearch,
-        logger
+        vectorSearch
     )
 
     await assert.rejects(
@@ -183,8 +183,7 @@ it('reranks widened candidates per search text and keeps the best score', async 
             createEntry('memory-b'),
             createEntry('memory-c')
         ]),
-        vectorSearch,
-        logger
+        vectorSearch
     )
 
     const results = await engine.searchMemoriesDetailed('preset-a', {
@@ -215,15 +214,14 @@ it('falls back to hybrid order when the reranker fails', async () => {
     const engine = new LivingMemorySearchEngine(
         createRerankerContext(async () => {
             throw rerankError
-        }),
+        }, captured.logger),
         {
             memorySearchToolMaxResults: 1,
             memorySearchMinSimilarity: 0,
             rerankModel: 'test/reranker'
         },
         createRepository([createEntry('memory-a'), createEntry('memory-b')]),
-        vectorSearch,
-        captured.logger
+        vectorSearch
     )
 
     const results = await engine.searchMemoriesDetailed('preset-a', {
@@ -235,6 +233,6 @@ it('falls back to hybrid order when the reranker fails', async () => {
         results.map((result) => [result.id, result.rerankScore]),
         [['memory-a', null]]
     )
-    assert.match(String(captured.warnings[0]?.[0]), /事件：记忆重排序降级/u)
+    assert.match(String(captured.warnings[0]?.[0]), /记忆重排序降级/u)
     assert.equal(captured.warnings[0]?.[1], rerankError)
 })

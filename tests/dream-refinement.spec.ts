@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict'
-import {
-    buildDreamGraph,
-    calculateDreamGraphObjective
-} from '../src/service/workflows/dream/semantic/graph.ts'
+import { buildDreamGraph } from '../src/service/workflows/dream/semantic/graph.ts'
 import {
     refineDreamPlan,
     refineDreamMemories
@@ -14,6 +11,17 @@ import {
     type DreamSparseGraph
 } from '../src/service/workflows/dream/semantic/types.ts'
 import { validateDreamPlan } from '../src/service/workflows/dream/semantic/validate.ts'
+
+const objective = (graph: DreamSparseGraph, plan: DreamPlanLabels) => {
+    let score = 0
+    for (let row = 0; row < plan.labels.length; row++) {
+        for (let edge = graph.offsets[row]; edge < graph.offsets[row + 1]; edge++) {
+            const neighbor = graph.neighbors[edge]
+            if (row < neighbor && plan.labels[row] === plan.labels[neighbor]) score += graph.weights[edge]
+        }
+    }
+    return score
+}
 
 const candidatesFor = (n: number): DreamCandidates => {
     const neighbors = new Uint32Array(n * dreamCandidateWidth)
@@ -48,17 +56,19 @@ const fullGroupsInput = () => ({
 })
 
 it('improves full groups through swaps and preserves capacity and coverage', () => {
-    const result = refineDreamMemories(fullGroupsInput())
+    const input = fullGroupsInput()
+    const graph = buildDreamGraph(input.matrix, input.candidates, () => {})
+    const before = objective(graph, input.initial)
+    const result = refineDreamMemories(input)
     assert.equal(result.outcome, 'refined')
     if (result.outcome !== 'refined') assert.fail('expected complete graph')
     validateDreamPlan(result.plan, 60)
-    assert.ok(result.diagnostics.acceptedSwaps > 0)
-    assert.equal(result.diagnostics.acceptedMoves, 0)
-    assert.ok(
-        result.diagnostics.finalObjective > result.diagnostics.initialObjective
-    )
-    assert.ok(result.diagnostics.edgeVisits <= 100 * 60 * 10)
-    assert.ok(result.diagnostics.hintEdgeVisits <= 3 * 60 * 3 * 30 * 10)
+    assert.ok(objective(graph, result.plan) > before)
+    const stats = refineDreamPlan(graph, fullGroupsInput().initial, () => {})
+    assert.ok(stats.acceptedSwaps > 0)
+    assert.equal(stats.acceptedMoves, 0)
+    assert.ok(stats.edgeVisits <= 100 * 60 * 10)
+    assert.ok(stats.hintEdgeVisits <= 3 * 60 * 3 * 30 * 10)
     assert.deepEqual(
         result.plan,
         (refineDreamMemories(fullGroupsInput()) as typeof result).plan
@@ -110,22 +120,16 @@ it('retains initial when every candidate edge has zero weight', () => {
         cancellation: new SharedArrayBuffer(4)
     })
     assert.equal(result.outcome, 'use-initial')
-    assert.equal(result.diagnostics.stopReason, 'empty-graph')
-    assert.equal(result.diagnostics.graphEdgeCount, 0)
 })
 
 it('returns the current complete plan when the edge budget ends before a whole row scan', () => {
     const input = fullGroupsInput()
     const graph = buildDreamGraph(input.matrix, input.candidates, () => {})
     const before = input.initial.labels.slice()
-    const objective = calculateDreamGraphObjective(
-        graph,
-        input.initial,
-        () => {}
-    )
+    const score = objective(graph, input.initial)
     const result = refineDreamPlan(graph, input.initial, () => {}, 0)
     assert.equal(result.stopReason, 'edge-budget')
-    assert.equal(result.finalObjective, objective)
+    assert.equal(objective(graph, result.plan), score)
     assert.deepEqual(result.plan.labels, before)
 })
 
@@ -191,7 +195,6 @@ it('matches exhaustive objective changes for the first accepted move or swap', (
         const result = refineDreamPlan(graph, plan, () => {}, (n - 1) * graph.q)
         assert.equal(result.acceptedMoves + result.acceptedSwaps, 1)
         assert.equal(objective(result.plan.labels), best)
-        assert.equal(result.finalObjective, best)
         const counts = [0, 0, 0]
         result.plan.labels.forEach((label) => counts[label]++)
         assert.deepEqual([...result.plan.sizes], counts)

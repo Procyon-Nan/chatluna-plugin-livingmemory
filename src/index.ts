@@ -42,14 +42,6 @@ const modelField = (description: string, modality: Modality) =>
  */
 export const Config: Schema<Config> = Schema.intersect([
     Schema.object({
-        debug: Schema.boolean()
-            .label('调试日志')
-            .description(
-                '记录 LivingMemory 每次调用对话模型时的提示词、消息和模型响应。'
-            )
-            .default(DEFAULT_CONFIG.debug)
-    }).description('基础配置'),
-    Schema.object({
         mainModel: modelField(
             '选择支持工具调用的模型，用于提取记忆、整理记忆、更新人物画像和人设卡。',
             'chat'
@@ -149,5 +141,4 @@ export async function apply(ctx: Context, config: Config = DEFAULT_CONFIG) {
     registerRouteSettings(ctx)
     const service = new LivingmemoryService(ctx, config)
     await ctx.effect(() => service.start())
-    ctx.logger.info('livingmemory loaded')
 }

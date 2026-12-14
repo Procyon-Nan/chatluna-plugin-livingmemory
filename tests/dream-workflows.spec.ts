@@ -86,6 +86,7 @@ const runService = async (
         }
         let rounds = 0
         const ctx = {
+            logger,
             chatluna: {
                 chat: async (request: ChatRequest) => respond(request, ++rounds)
             },
@@ -149,7 +150,6 @@ const runService = async (
         )
         const result = await service.run(
             scope.presetId,
-            logger,
             options.signal,
             options.postExtraction
                 ? {
@@ -252,7 +252,7 @@ it('serializes starts and aborts and drains running jobs on stop', async () => {
     let calls = 0
     const coordinator = new LivingMemoryDreamCoordinator(
         {
-            run: async (_preset, _logger, signal) => {
+            run: async (_preset, signal) => {
                 calls++
                 await new Promise<void>((resolve) =>
                     signal!.addEventListener('abort', () => resolve(), {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 import { LivingMemoryMutationService } from '../src/service/app/mutation_service.ts'
 import type { LivingMemoryPresetExportV5 } from '../src/contracts/memory.ts'
-import { createCapturedLogger } from './workflow-test-utils.ts'
+import { logger } from './workflow-test-utils.ts'
 
 const indexSink = {
     applyMutation: async () => {},
@@ -90,7 +90,7 @@ const mutationsOf = (repository: never) =>
     new LivingMemoryMutationService(
         repository,
         indexSink as never,
-        createCapturedLogger().logger
+        logger
     )
 
 it('preserves v1 memory contents and makes unresolved sources global on import', async () => {
