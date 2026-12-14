@@ -69,7 +69,7 @@ livingmemory/
 │   │   │   └── worker/         # 索引进程内实现：schema、查询、变更、Dream 近邻
 │   │   └── workflows/          # 工作流：工具循环、结构化输出
 │   │       ├── preset_tasks.ts        # 预设后台任务的取消与清空
-│   │       ├── extraction/     # 自动提取协调器与提取器
+│   │       ├── extraction/     # 自动提取协调器、消息分批（chunks.ts）与提取器
 │   │       ├── recall/         # 召回协调器、代理式召回与混合检索
 │   │       └── dream/          # Dream 协调器、聚类、语义图谱、会话与 Worker
 │   │           ├── post_extraction_trace.ts  # 提取后整理的操作差异与轨迹摘要

@@ -6,10 +6,8 @@ import type {
     ExtractionPayload
 } from '../src/contracts/workflows.ts'
 import type { MemoryScope, MemorySourceMessage } from '../src/contracts/memory.ts'
-import {
-    LivingMemoryExtractionCoordinator,
-    planExtractionChunks
-} from '../src/service/workflows/extraction/coordinator.ts'
+import { LivingMemoryExtractionCoordinator } from '../src/service/workflows/extraction/coordinator.ts'
+import { planExtractionChunks } from '../src/service/workflows/extraction/chunks.ts'
 import { LivingMemoryChatHistory, type ChatHistoryEntry, type ChatHistoryScope } from '../src/service/chat_history.ts'
 import { FrameworkHistoryFixture, historyMessage } from './chat-history-test-utils.ts'
 import type { LivingMemoryExtractionResult } from '../src/service/workflows/extraction/extractor.ts'
