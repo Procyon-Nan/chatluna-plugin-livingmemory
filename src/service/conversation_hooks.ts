@@ -337,17 +337,10 @@ export class LivingMemoryConversationHooks {
             const position = this.options.history.locate(key, event.message, state.scope)
             if (delivery.lastReply?.id === id) delivery.lastReply.position = position
             // 提取消费历史中的所有回复段，包括在最后一段之后才写入历史的回执。
-            if (!delivery.settings.extractionIncludeOverheard && position !== undefined &&
-                (!delivery.extractionEnd || position > delivery.extractionEnd.position)) {
+            if (position !== undefined && (!delivery.extractionEnd || position > delivery.extractionEnd.position)) {
                 delivery.extractionEnd = { position, routeId }
             }
-            await Promise.all([
-                this.finishDeliveryIfReady(state, turn, delivery),
-                delivery.settings.extractionIncludeOverheard && position !== undefined
-                    ? this.queueExtraction(state, delivery.settings, position, routeId, delivery.anchor)
-                    : undefined
-            ])
-            return
+            return this.finishDeliveryIfReady(state, turn, delivery)
         }
     }
 

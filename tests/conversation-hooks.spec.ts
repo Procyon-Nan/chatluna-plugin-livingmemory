@@ -623,6 +623,21 @@ describe('LivingMemoryConversationHooks', () => {
         assert.deepEqual(h.recalls, [])
     })
 
+    it('checks overheard extraction once at delivery for a split bot reply', async () => {
+        const h = createHarness({ overheard: true })
+        await h.observed(1, 'question')
+        const agent = h.agent()
+        await h.begin(agent, 1)
+        for (const id of [2, 3, 4, 5]) {
+            await h.send([id])
+            await h.observed(id, 'part ' + id, { self: true })
+        }
+        assert.deepEqual(h.extractions.map(call => call.eligible), [0])
+        await h.turn(agent)
+        assert.deepEqual(h.extractions.map(call => call.eligible), [0, 4])
+        assert.deepEqual(h.recalls.map(call => call.position), [4])
+    })
+
     it('waits for observation after drain and counts a multi-ID send only once', async () => {
         const harness = createHarness({ overheard: true })
         await harness.observed(10, 'question')
@@ -677,8 +692,8 @@ describe('LivingMemoryConversationHooks', () => {
         assert.equal(harness.recalls.length, 0)
     })
 
-    it('does not recall from a partial reply on an interrupted turn', async () => {
-        const h = createHarness()
+    it('does not trigger recall or extraction from an interrupted partial reply', async () => {
+        const h = createHarness({ overheard: true })
         await h.observed(1, 'question')
         const agent = h.agent()
         await h.begin(agent, 1)
@@ -686,6 +701,7 @@ describe('LivingMemoryConversationHooks', () => {
         await h.observed(2, 'partial reply', { self: true })
         await h.turn(agent, 'aborted')
         assert.deepEqual(h.recalls, [])
+        assert.deepEqual(h.extractions.map(call => call.eligible), [0])
     })
 
     it('discards a pending scope lookup if the preset changes', async () => {
