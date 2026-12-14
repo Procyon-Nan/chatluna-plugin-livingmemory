@@ -177,16 +177,12 @@ export interface SnapshotRepository {
     getLatestSnapshotByScope(
         scope: SnapshotScope
     ): Promise<MemorySnapshotRecord | undefined>
-    listSnapshotsByPreset(presetId: string): Promise<MemorySnapshotRecord[]>
     upsertSnapshot(
         scope: SnapshotScope,
         query: string,
         items: AgenticMemorySnapshotItem[]
     ): Promise<void>
     clearSnapshot(scope: SnapshotScope): Promise<boolean>
-    deleteSnapshot(
-        snapshotId: string
-    ): Promise<MemorySnapshotRecord | undefined>
     deleteSnapshotsByConversation(
         conversationId: string
     ): Promise<MemorySnapshotRecord[]>

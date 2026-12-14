@@ -55,14 +55,10 @@ it('updates the latest snapshot and removes stale duplicates', async () => {
             agenticItem
         ])
 
-        const stored = await repository.listSnapshotsByPreset(scope.presetId)
+        const stored = await ctx.database.get('living_memory_snapshot', scope)
         assert.equal(stored.length, 1)
         assert.equal(stored[0].id, 'snapshot-latest')
         assert.equal(stored[0].query, 'replacement query')
         assert.deepEqual(stored[0].items, [agenticItem])
-
-        const deleted = await repository.deleteSnapshot(stored[0].id)
-        assert.equal(deleted?.id, stored[0].id)
-        assert.equal(await repository.deleteSnapshot(stored[0].id), undefined)
     })
 })

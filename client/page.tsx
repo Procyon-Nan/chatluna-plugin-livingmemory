@@ -17,8 +17,6 @@ import {
     DialogHeader,
     DialogTitle,
     EmptyState,
-    Field,
-    FieldLabel,
     FilterChips,
     Input,
     Pagination,
@@ -63,8 +61,7 @@ import type {
     LivingMemoryEntryView,
     LivingMemoryPersonaView,
     LivingMemoryProfileView,
-    LivingMemorySearchHitView,
-    LivingMemorySnapshotView
+    LivingMemorySearchHitView
 } from '../src/contracts/webui.ts'
 import {
     memoryEntryTypes,
@@ -88,7 +85,7 @@ const formatTime = (at: number | null | undefined) => {
 
 const statuses = ['active', 'archived', 'all'] as const
 type StatusFilter = (typeof statuses)[number]
-const tabs = ['entries', 'profiles', 'personas', 'snapshots', 'search', 'settings', 'guide'] as const
+const tabs = ['entries', 'profiles', 'personas', 'search', 'settings', 'guide'] as const
 type Tab = (typeof tabs)[number]
 
 /** 管理页：记忆检索与编辑、人设卡片、预设导入导出。 */
@@ -126,8 +123,6 @@ export function LivingMemoryPage() {
                 return <ProfilesPanel key={active} presetId={active} />
             case 'personas':
                 return <PersonaPanel key={active} presetId={active} />
-            case 'snapshots':
-                return <SnapshotsPanel key={active} presetId={active} />
             case 'search':
                 return <SearchPanel key={active} presetId={active} />
         }
@@ -754,100 +749,6 @@ function ProfileDialog({
                 </div>
             </DialogContent>
         </Dialog>
-    )
-}
-
-function SnapshotsPanel({ presetId }: { presetId: string }) {
-    const t = useT()
-    const [page, setPage] = React.useState(1)
-    const snapshots = useLive('livingmemory.snapshots', {
-        presetId,
-        page,
-        pageSize: PAGE_SIZE
-    })
-    const items = snapshots.data?.snapshots ?? []
-
-    if (items.length === 0) return <EmptyState title={t('snapshots.empty')} />
-
-    return (
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-            <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-                {items.map((snapshot) => (
-                    <SnapshotRow
-                        key={snapshot.id}
-                        snapshot={snapshot}
-                    />
-                ))}
-            </ul>
-            <Pager
-                page={page}
-                pageSize={PAGE_SIZE}
-                total={snapshots.data?.total ?? 0}
-                onChange={setPage}
-            />
-        </div>
-    )
-}
-
-function SnapshotRow({ snapshot }: { snapshot: LivingMemorySnapshotView }) {
-    const t = useT()
-    const owner = snapshot.conversationId === null
-        ? t('snapshots.presetShared')
-        : snapshot.conversationLabel ?? t('snapshots.conversation', { id: snapshot.conversationId })
-    function deleteSnapshot() {
-        void callAction('livingmemory.deleteSnapshot', { id: snapshot.id }).catch(report)
-    }
-    return (
-        <li className="flex flex-col gap-2 rounded-md border border-border p-3 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-                <span className="min-w-0 break-words font-medium">
-                    {owner}
-                </span>
-                <span className="ml-auto text-xs text-muted-foreground">
-                    {formatTime(snapshot.createdAt)}
-                </span>
-                <Button size="sm" variant="ghost" onClick={deleteSnapshot}>
-                    {t('common.delete')}
-                </Button>
-            </div>
-            <p className="whitespace-pre-wrap break-words">{snapshot.content || t('snapshots.noContent')}</p>
-            <details className="border-t border-border pt-2">
-                <summary className="cursor-pointer text-xs text-muted-foreground">{t('snapshots.details')}</summary>
-                <div className="mt-3 flex flex-col gap-3">
-                    <section>
-                        <h4 className="font-medium">{t('snapshots.searchTexts')}</h4>
-                        <SnapshotSearchTerms searchTexts={snapshot.searchTexts} searchKeywords={snapshot.searchKeywords} />
-                    </section>
-                    <section>
-                        <h4 className="font-medium">{t('snapshots.matches', { count: snapshot.matchedMemories.length })}</h4>
-                        <ol className="list-decimal space-y-1 pl-5">
-                            {snapshot.matchedMemories.map((memory, index) => (
-                                <li key={index} className="whitespace-pre-wrap break-words">
-                                    <Badge variant="outline" className="mr-2">{t(`type.${memory.type}`)}</Badge>{memory.content}
-                                </li>
-                            ))}
-                        </ol>
-                    </section>
-                </div>
-            </details>
-        </li>
-    )
-}
-
-function SnapshotSearchTerms({ searchTexts, searchKeywords }: Pick<LivingMemorySnapshotView, 'searchTexts' | 'searchKeywords'>) {
-    const t = useT()
-    if (searchTexts.length === 0 && searchKeywords.length === 0) return <p>{t('snapshots.noSearch')}</p>
-    return (
-        <>
-            <ul className="list-disc space-y-1 pl-5">
-                {searchTexts.map(text => <li key={text} className="break-words">{text}</li>)}
-            </ul>
-            {searchKeywords.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-1">
-                    {searchKeywords.map(word => <Badge key={word} variant="outline">{word}</Badge>)}
-                </div>
-            )}
-        </>
     )
 }
 

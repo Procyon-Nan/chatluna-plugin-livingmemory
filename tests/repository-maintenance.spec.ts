@@ -52,7 +52,7 @@ it('drops only the legacy job table on upgrade and safely repeats on startup', a
         const after = await repository.exportPresetData('upgrade')
         assert.deepEqual(after.entries, before.entries)
         assert.deepEqual(after.userProfiles, before.userProfiles)
-        assert.equal((await repository.listSnapshotsByPreset('upgrade')).length, 1)
+        assert.ok(await repository.getLatestSnapshotByScope({ presetId: 'upgrade', conversationId: 'upgrade-conversation' }))
     })
 })
 

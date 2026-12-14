@@ -27,21 +27,6 @@ export class LivingMemorySnapshotRepository implements SnapshotRepository {
         return latest
     }
 
-    async listSnapshotsByPreset(
-        presetId: string
-    ): Promise<MemorySnapshotRecord[]> {
-        const snapshots = await this.database.get(
-            'living_memory_snapshot',
-            {
-                presetId
-            }
-        )
-
-        return snapshots.sort(
-            (left, right) => +right.createdAt - +left.createdAt
-        )
-    }
-
     async upsertSnapshot(
         scope: SnapshotScope,
         query: string,
@@ -94,26 +79,6 @@ export class LivingMemorySnapshotRepository implements SnapshotRepository {
     async clearSnapshot(scope: SnapshotScope) {
         const { removed } = await this.database.remove('living_memory_snapshot', snapshotFilter(scope))
         return removed !== 0
-    }
-
-    async deleteSnapshot(
-        snapshotId: string
-    ): Promise<MemorySnapshotRecord | undefined> {
-        const snapshot = (
-            await this.database.get('living_memory_snapshot', {
-                id: snapshotId
-            })
-        )[0]
-
-        if (snapshot == null) {
-            return undefined
-        }
-
-        await this.database.remove('living_memory_snapshot', {
-            id: snapshotId
-        })
-
-        return snapshot
     }
 
     async deleteSnapshotsByConversation(

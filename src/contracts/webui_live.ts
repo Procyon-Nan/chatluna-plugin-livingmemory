@@ -7,7 +7,6 @@ import type {
     LivingMemoryProfilesSnapshot,
     LivingMemorySearchHitView,
     LivingMemorySpeakerView,
-    LivingMemorySnapshotsSnapshot,
     LivingMemoryStatusSnapshot
 } from './webui.ts'
 import type {
@@ -36,7 +35,6 @@ declare module '@chatluna/ui-client/client' {
         'livingmemory.persona': { persona: LivingMemoryPersonaView | null }
         'livingmemory.profiles': LivingMemoryProfilesSnapshot
         'livingmemory.profileMemories': LivingMemoryEntryView[]
-        'livingmemory.snapshots': LivingMemorySnapshotsSnapshot
         'livingmemory.status': LivingMemoryStatusSnapshot
         'livingmemory.settingsEntry': { id: string } | null
     }
@@ -66,7 +64,6 @@ declare module '@chatluna/ui-client/client' {
             card: string
         }): void
         'livingmemory.resetPersona'(input: { presetId: string }): void
-        'livingmemory.deleteSnapshot'(input: { id: string }): void
         'livingmemory.updateProfile'(input: { id: string; content: string }): void
         'livingmemory.deleteProfile'(input: { id: string }): void
         'livingmemory.regenerateProfile'(input: {

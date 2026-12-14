@@ -255,36 +255,26 @@ export class LivingMemoryRepository
         return this.snapshots.getLatestSnapshotByScope(scope)
     }
 
-    listSnapshotsByPreset(presetId: string): Promise<MemorySnapshotRecord[]> {
-        return this.snapshots.listSnapshotsByPreset(presetId)
-    }
-
     upsertSnapshot(
         scope: SnapshotScope,
         query: string,
         items: AgenticMemorySnapshotItem[]
     ): Promise<void> {
-        return this.changed(this.snapshots.upsertSnapshot(scope, query, items))
+        return this.snapshots.upsertSnapshot(scope, query, items)
     }
 
     clearSnapshot(scope: SnapshotScope) {
-        return this.changed(this.snapshots.clearSnapshot(scope))
-    }
-
-    deleteSnapshot(
-        snapshotId: string
-    ): Promise<MemorySnapshotRecord | undefined> {
-        return this.changed(this.snapshots.deleteSnapshot(snapshotId))
+        return this.snapshots.clearSnapshot(scope)
     }
 
     deleteSnapshotsByConversation(
         conversationId: string
     ): Promise<MemorySnapshotRecord[]> {
-        return this.changed(this.snapshots.deleteSnapshotsByConversation(conversationId))
+        return this.snapshots.deleteSnapshotsByConversation(conversationId)
     }
 
     deleteSnapshotsByPreset(presetId: string) {
-        return this.changed(this.snapshots.deleteSnapshotsByPreset(presetId))
+        return this.snapshots.deleteSnapshotsByPreset(presetId)
     }
 
     listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]> {

@@ -46,14 +46,6 @@ export interface LivingMemoryProfilesSnapshot {
     pageSize: number
 }
 
-export interface LivingMemorySnapshotsSnapshot {
-    presetId: string
-    snapshots: LivingMemorySnapshotView[]
-    total: number
-    page: number
-    pageSize: number
-}
-
 export interface LivingMemoryStatusSnapshot extends MemoryServiceStatus {
     nativeMemoryActive: boolean
     presets: string[]
@@ -76,17 +68,6 @@ export interface LivingMemoryProfileView {
     content: string
     sourceMemoryCount: number
     updatedAt: number
-}
-
-export interface LivingMemorySnapshotView {
-    id: string
-    conversationId: string | null
-    conversationLabel: string | null
-    content: string
-    searchTexts: string[]
-    searchKeywords: string[]
-    matchedMemories: Pick<MemoryEntryRecord, 'type' | 'content'>[]
-    createdAt: number
 }
 
 /** 召回测试展示混合检索的各路分数。 */

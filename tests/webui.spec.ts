@@ -9,7 +9,7 @@ import { routeIdOf, type RouteIdentity } from '@chatluna/satori'
 import { LivingMemoryChatHistory } from '../src/service/chat_history.ts'
 import { FrameworkHistoryFixture, historyMessage } from './chat-history-test-utils.ts'
 import type { Schema } from '@chatluna/schema'
-import type { LivingMemoryEntriesSnapshot, LivingMemoryProfilesSnapshot, LivingMemorySnapshotsSnapshot } from '../src/contracts/webui.ts'
+import type { LivingMemoryEntriesSnapshot, LivingMemoryProfilesSnapshot } from '../src/contracts/webui.ts'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 import { livingMemoryWebUI } from '../src/service/app/webui.ts'
 import { LivingMemoryAdminService } from '../src/service/app/admin_service.ts'
@@ -311,62 +311,12 @@ async function seedConversation(ctx: Context, kind: 'guild' | 'user', name: stri
     return { conversationId, peer }
 }
 
-it('shows the saved snapshot text and the matches recorded at recall time', async () => {
-    await withWebUI(async (ctx, repository, ui) => {
-        await ctx.plugin(Routing)
-        await ctx.database.prepared()
-        const presetId = 'preset-1'
-        const search = { searchTexts: ['用户喜欢什么', '用户的周末计划'], searchKeywords: ['咖啡'], maxCandidates: 15 }
-        const finalText = '用户喜欢咖啡。\n周末去书店。'
-        const item = {
-            finalText, toolCallSummary: search,
-            matchedMemories: ['常喝咖啡', '周六逛书店'].map(content => ({
-                type: 'fact' as const, content, summary: null, keywords: [], sentiment: null,
-                importance: null, createdAt: new Date(), updatedAt: new Date()
-            }))
-        }
-        const group = await seedConversation(ctx, 'guild', '读书群')
-        const dm = await seedConversation(ctx, 'user', '小林')
-        for (const { conversationId } of [group, dm]) {
-            await repository.upsertSnapshot({ presetId, conversationId }, JSON.stringify(search), [item])
-        }
-        await ctx.database.create('chatluna_conversations', { key: 'shared', peer: group.peer })
-        await repository.upsertSnapshot({ presetId, conversationId: 'shared' }, '', [])
-
-        await repository.upsertSnapshot({ presetId, conversationId: null }, '', [item])
-        const { snapshots } = await ui.read('livingmemory.snapshots', { presetId }) as LivingMemorySnapshotsSnapshot
-        const byConversation = new Map(snapshots.map(row => [row.conversationId, row]))
-        assert.equal(byConversation.get(null)?.content, finalText)
-        assert.equal(byConversation.get(dm.conversationId)?.conversationLabel, '「小林」（用户 ID：42）')
-        assert.partialDeepStrictEqual(byConversation.get(group.conversationId), {
-            conversationLabel: '「读书群」（群聊 ID：42）',
-            content: finalText,
-            searchTexts: search.searchTexts,
-            searchKeywords: ['咖啡'],
-            matchedMemories: [{ type: 'fact', content: '常喝咖啡' }, { type: 'fact', content: '周六逛书店' }]
-        })
-        assert.partialDeepStrictEqual(byConversation.get('shared'), {
-            conversationLabel: null, content: '', searchTexts: [], matchedMemories: []
-        })
-    })
-})
-
-it('removes a snapshot and signals the page to refresh', async () => {
-    await withWebUI(async (ctx, repository, ui) => {
-        await ctx.database.create('living_memory_snapshot', {
-            id: 'snapshot-1',
-            presetId: 'preset-1',
-            conversationId: 'conversation-1',
-            query: 'query',
-            items: [],
-            createdAt: new Date()
-        })
-        assert.equal((await repository.listSnapshotsByPreset('preset-1')).length, 1)
-
-        await ui.call('livingmemory.deleteSnapshot', { id: 'snapshot-1' })
-
-        assert.deepEqual(await repository.listSnapshotsByPreset('preset-1'), [])
-        assert.deepEqual(ui.events, ['livingmemory/change'])
+it('does not refresh the management page on snapshot changes', async () => {
+    await withWebUI(async (_ctx, repository, ui) => {
+        const scope = { presetId: 'preset-1', conversationId: null }
+        await repository.upsertSnapshot(scope, '', [])
+        await repository.clearSnapshot(scope)
+        assert.deepEqual(ui.events, [])
     })
 })
 

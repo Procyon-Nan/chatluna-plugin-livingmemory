@@ -29,7 +29,7 @@ guide.openSettings: 打开插件配置
 guide.rules.title: 选择在哪些对话中自动提取记忆
 guide.rules.text: 在「对话规则 → 能力 → LivingMemory」设置「从聊天中提取记忆的间隔」，默认是 60 条聊天消息。要只在某个群或某位用户的私聊中自动提取，把全局间隔设为 0，再把对应群或用户私聊规则的间隔设为 60。
 guide.check.title: 用一条记忆试试检索
-guide.check.text: 在「记忆」页点「新建记忆」，选好预设，写下“我喝咖啡不加糖”并保存。到同一预设的「召回测试」搜索“我喜欢喝什么咖啡”，查看检索结果。测试不会更新快照。实际聊天的快照正文在「快照」页查看，展开「召回详情」可以看到搜索词和命中的记忆。
+guide.check.text: 在「记忆」页点「新建记忆」，选好预设，写下“我喝咖啡不加糖”并保存。到同一预设的「召回测试」搜索“我喜欢喝什么咖啡”，查看检索结果。测试不会更新快照。在会话轨迹中打开「记忆注入」查看快照范围和正文，打开「记忆召回」查看检索过程与快照变化。
 guide.timing: 提取与召回的时机
 guide.buffer.title: 调大间隔前，先看聊天缓存
 guide.buffer.text: 在 ChatLuna 的「插件 → 对话与路由 → @chatluna/chat-observer → 缓存条数」调整。默认每个频道保留最近 200 条消息，提取和召回都只能统计还在缓存里的聊天。例如，缓存是 200 条，提取间隔设为 300 条，就永远凑不够。即使间隔较小，两次检查之间被挤出缓存的旧消息也不会补读。
@@ -132,7 +132,6 @@ common.edit: 编辑
 common.prev: 上一页
 common.next: 下一页
 tab.profiles: 用户画像
-tab.snapshots: 快照
 
 profiles.empty: 还没有为这个预设生成过用户画像
 profiles.directory: 用户目录
@@ -147,14 +146,6 @@ profiles.sourceCount: '关联 {count} 条记忆'
 profiles.regenerate: 重新生成
 profiles.delete: 删除
 
-snapshots.presetShared: 预设共享快照
-snapshots.empty: 还没有召回快照
-snapshots.conversation: '会话 {id}'
-snapshots.noContent: 快照内容为空
-snapshots.details: 召回详情
-snapshots.searchTexts: 搜索词
-snapshots.noSearch: 本次没有搜索
-snapshots.matches: '召回的记忆（{count} 条）'
 
 common.delete: 删除
 

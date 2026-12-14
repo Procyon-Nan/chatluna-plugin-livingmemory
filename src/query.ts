@@ -2,13 +2,11 @@ import { memoryEntryTypes } from './contracts/memory.ts'
 import type {
     MemoryEntryRecord,
     MemoryEntryStatus,
-    MemoryEntryType,
-    MemorySnapshotRecord
+    MemoryEntryType
 } from './contracts/memory.ts'
 import type {
     MemoryListFacets,
     PageResult,
-    SnapshotListQuery,
     UserProfileListItem,
     UserProfileListQuery
 } from './contracts/rpc.ts'
@@ -70,22 +68,6 @@ const paginate = <T>(
         pageSize: normalizedPageSize,
         total: items.length
     }
-}
-
-export const filterSnapshotList = (
-    items: MemorySnapshotRecord[],
-    query: SnapshotListQuery
-): PageResult<MemorySnapshotRecord> => {
-    const filtered = items.filter(
-        (item) =>
-            query.conversationId == null ||
-            item.conversationId === query.conversationId
-    )
-
-    const sorted = filtered.sort(
-        (left, right) => +right.createdAt - +left.createdAt
-    )
-    return paginate(sorted, query.page, query.pageSize)
 }
 
 export const filterUserProfileList = (

@@ -135,7 +135,7 @@ it('clears a shared snapshot after pending recall without touching the private s
 })
 
 it('edits a shared snapshot in order while retaining the triggering conversation', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
+    await withLivingMemoryRepository(async (ctx, repository) => {
         const bothSaved = Promise.withResolvers<void>()
         const started: string[] = []
         const gate = Promise.withResolvers<void>()
@@ -160,7 +160,7 @@ it('edits a shared snapshot in order while retaining the triggering conversation
             await waitFor(() => started.length === 2, 'B starts')
             await bothSaved.promise
             assert.equal((await repository.getLatestSnapshotByScope(shared))?.items[0]?.finalText, 'A\nB')
-            assert.equal((await repository.listSnapshotsByPreset(scope.presetId)).length, 1)
+            assert.equal((await ctx.database.get('living_memory_snapshot', { presetId: scope.presetId })).length, 1)
             await repository.deleteSnapshotsByConversation('A')
             assert.equal((await repository.getLatestSnapshotByScope(shared))?.items[0]?.finalText, 'A\nB')
             assert.equal(await repository.getLatestSnapshotByScope({ ...shared, presetId: 'other' }), undefined)

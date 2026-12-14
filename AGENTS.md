@@ -44,7 +44,7 @@ livingmemory/
 │   ├── index.ts                # 插件入口、配置 schema、依赖声明与服务启动
 │   ├── service.ts              # Cordis 服务：装配仓储、历史读取、索引、工作流与工具
 │   ├── routing.ts              # 对话规则注册与本轮有效配置读取
-│   ├── query.ts                # 记忆、快照、画像的列表过滤、分面统计与分页
+│   ├── query.ts                # 记忆、画像的列表过滤、分面统计与分页
 │   ├── worker_artifacts.ts     # 解析 Worker 打包产物路径（源码与构建包共用）
 │   ├── contracts/              # 跨模块契约：记忆、工作流、向量索引、管理接口与前后端共享的 WebUI 状态和动作；随客户端源码发布
 │   ├── service/
@@ -90,7 +90,7 @@ livingmemory/
 │   └── build-workers.mjs       # 用 rolldown 打包 Vector 与语义分组 Worker 产物
 ├── client/
 │   ├── index.ts                # WebUI 客户端入口：注册 `/livingmemory` 路由与语言资源
-│   ├── page.tsx                # 管理页：记忆、画像、人设、快照、召回测试与插件配置
+│   ├── page.tsx                # 管理页：记忆、画像、人设、召回测试与插件配置
 │   ├── page.css                # 管理页滚动区域与画像详情样式
 │   ├── settings-panel.tsx      # 当前插件实例的配置表单与保存操作
 │   ├── guide-panel.tsx         # 插件配置指南：首次配置、检索示例与常用对话规则
@@ -119,4 +119,3 @@ livingmemory/
 | [.agent/note/README.zh.md](.agent/note/README.zh.md) | Agent Note 工作流、目录约定、状态转换和归档规则 |
 
 Agent Note 只保留工作流入口，具体记录通过生命周期、类别目录及文内交叉链接查找，不逐篇追加到本索引。
-

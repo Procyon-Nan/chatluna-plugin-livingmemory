@@ -8,8 +8,6 @@ import type {} from '@chatluna/server'
 import type { LivingMemoryAdminService } from './admin_service.ts'
 import type { LivingMemoryRepository } from '../persistence/repository.ts'
 import type { LivingMemoryLogger } from '../logging/logger.ts'
-import { renderSnapshotText } from '../memory/snapshot/snapshot_text.ts'
-import { formatConversationPeer, resolveConversationSources, type SourcePeer } from '../memory/conversation_sources.ts'
 import type {
     LivingMemoryEntriesSnapshot,
     LivingMemoryEntryView,
@@ -17,17 +15,14 @@ import type {
     LivingMemoryProfilesSnapshot,
     LivingMemoryProfileView,
     LivingMemorySearchHitView,
-    LivingMemorySnapshotsSnapshot,
-    LivingMemorySnapshotView,
     LivingMemoryStatusSnapshot
 } from '../../contracts/webui.ts'
 import type {
     LivingMemoryPresetExport,
     MemoryEntryWithSource,
-    MemorySnapshotRecord,
     PresetPersonaCardInfo
 } from '../../contracts/memory.ts'
-import type { MemoryListQuery, UserProfileListItem, UserProfileListQuery, SnapshotListQuery } from '../../contracts/rpc.ts'
+import type { MemoryListQuery, UserProfileListItem, UserProfileListQuery } from '../../contracts/rpc.ts'
 import { memoryEntryStatuses, memoryEntryTypes } from '../../contracts/memory.ts'
 
 /** 管理页写操作要求的权限等级。 */
@@ -129,27 +124,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         get: async ({ presetId, profileId }: { presetId: string; profileId: string }) => {
             const entries = await ui.repository.listProfileMemories(presetId, profileId)
             return entries.map(toEntryView)
-        },
-        refreshOn
-    })
-
-    ctx.chatluna_webui.state('livingmemory.snapshots', {
-        params: Schema.object({
-            presetId: Schema.string().required(),
-            page: Schema.natural(),
-            pageSize: Schema.natural()
-        }),
-        get: async (query: SnapshotListQuery): Promise<LivingMemorySnapshotsSnapshot> => {
-            const result = await ui.admin.listSnapshots(query)
-            const conversationIds = result.items.map(item => item.conversationId).filter(id => id !== null)
-            const sources = await resolveConversationSources(ctx, conversationIds)
-            return {
-                presetId: query.presetId,
-                snapshots: result.items.map(snapshot => toSnapshotView(snapshot, sources)),
-                total: result.total,
-                page: result.page,
-                pageSize: result.pageSize
-            }
         },
         refreshOn
     })
@@ -312,15 +286,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
     )
 
     ctx.chatluna_webui.action(
-        'livingmemory.deleteSnapshot',
-        { input: Schema.object({ id: Schema.string().required() }) },
-        async ({ id }, action) => {
-            await requireActionLevel(ctx, action, WRITE_LEVEL)
-            await ui.admin.deleteSnapshot(id)
-        }
-    )
-
-    ctx.chatluna_webui.action(
         'livingmemory.updateProfile',
         {
             input: Schema.object({
@@ -440,25 +405,3 @@ const toProfileView = (profile: UserProfileListItem): LivingMemoryProfileView =>
     sourceMemoryCount: profile.sourceMemoryIds.length,
     updatedAt: profile.updatedAt.getTime()
 })
-
-function toSnapshotView(snapshot: MemorySnapshotRecord, sources: Map<string, SourcePeer>): LivingMemorySnapshotView {
-    const source = snapshot.conversationId === null ? undefined : sources.get(snapshot.conversationId)
-    const searchTexts = new Set<string>()
-    const searchKeywords = new Set<string>()
-    const matchedMemories: LivingMemorySnapshotView['matchedMemories'] = []
-    for (const { toolCallSummary, matchedMemories: matches } of snapshot.items) {
-        for (const text of toolCallSummary.searchTexts) searchTexts.add(text)
-        for (const keyword of toolCallSummary.searchKeywords) searchKeywords.add(keyword)
-        for (const { type, content } of matches) matchedMemories.push({ type, content })
-    }
-    return {
-        id: snapshot.id,
-        conversationId: snapshot.conversationId,
-        conversationLabel: source ? formatConversationPeer(source) : null,
-        content: renderSnapshotText(snapshot.items),
-        searchTexts: [...searchTexts],
-        searchKeywords: [...searchKeywords],
-        matchedMemories,
-        createdAt: snapshot.createdAt.getTime()
-    }
-}

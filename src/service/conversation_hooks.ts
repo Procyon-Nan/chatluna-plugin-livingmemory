@@ -17,6 +17,7 @@ import { renderSnapshotText } from './memory/snapshot/snapshot_text.ts'
 import type { LivingMemoryRecallCoordinator } from './workflows/recall/coordinator.ts'
 import type { LivingMemoryExtractionCoordinator } from './workflows/extraction/coordinator.ts'
 import type { LivingMemoryUserProfileService } from './user_profile.ts'
+import type { SnapshotScope } from '../contracts/memory.ts'
 import type { SnapshotRepository } from '../contracts/workflows.ts'
 
 interface LivingMemoryConversationHooksOptions {
@@ -62,6 +63,7 @@ interface RunningTurn {
     settings: RouteSettings
     speakerKeys: Set<string>
     beforeWakeIds: Set<string>
+    snapshotScope: SnapshotScope | undefined
     trace: InjectionTrace | undefined
 }
 
@@ -140,7 +142,7 @@ export class LivingMemoryConversationHooks {
             const running = this.turns.get(agent)
             this.turns.delete(agent)
             if (!running) return
-            void running.trace?.finish(this.ctx.conversations, { sessionId: agent.session.id, turn: running.number })
+            void running.trace?.finish(this.ctx.conversations, { sessionId: agent.session.id, turn: running.number }, running.snapshotScope)
             const { state } = running
             void this.finishTurn(state, running.number, reason === 'completed').catch((error) =>
                 this.logScheduleError(state.scope.conversationId, error))
@@ -220,8 +222,9 @@ export class LivingMemoryConversationHooks {
             const state = this.stateOf(key, String(head.sessionId), presetId, boundary)
             // 框架会把唤醒前的旁听消息并入首批输入；这些发言人的画像只由唤醒窗口决定。
             const beforeWakeIds = new Set(opening.slice(0, wakeIndex).map(input => input.id))
-            const trace = settings.enableSnapshotInjection || settings.enableUserProfileInjection ? new InjectionTrace() : undefined
-            this.turns.set(agent, { state, settings, speakerKeys, beforeWakeIds, routeId, number: turn, trace })
+            const snapshotScope = settings.enableSnapshotInjection ? snapshotScopeOf(state.scope, settings) : undefined
+            const trace = snapshotScope || settings.enableUserProfileInjection ? new InjectionTrace() : undefined
+            this.turns.set(agent, { state, settings, speakerKeys, beforeWakeIds, routeId, number: turn, snapshotScope, trace })
             state.deliveries.set(turn, {
                 anchor: { sessionId: head.sessionId, turn },
                 settings, routeId, pendingMessageIds: new Set(), drained: false
@@ -250,11 +253,11 @@ export class LivingMemoryConversationHooks {
         }
     }
 
-    private async renderInjection({ state, speakerKeys, settings }: RunningTurn) {
+    private async renderInjection({ state, speakerKeys, settings, snapshotScope }: RunningTurn) {
         const { scope } = state
         const sections: InjectionSection[] = []
-        if (settings.enableSnapshotInjection) {
-            const snapshot = await this.options.repository.getLatestSnapshotByScope(snapshotScopeOf(scope, settings))
+        if (snapshotScope) {
+            const snapshot = await this.options.repository.getLatestSnapshotByScope(snapshotScope)
             const lines = renderSnapshotText(snapshot?.items ?? []).split(/\r?\n/).map(line => line.trim()).filter(Boolean)
             sections.push({ label: '记忆快照', text: lines.length ? `<memory>\n${lines.map(line => `- ${line}`).join('\n')}\n</memory>` : '' })
         }

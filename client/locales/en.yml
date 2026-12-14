@@ -93,7 +93,6 @@ common.edit: Edit
 common.prev: Previous
 common.next: Next
 tab.profiles: Profiles
-tab.snapshots: Snapshots
 
 profiles.empty: No user profile has been generated for this preset
 profiles.directory: User directory
@@ -108,14 +107,6 @@ profiles.sourceCount: '{count} linked memories'
 profiles.regenerate: Regenerate
 profiles.delete: Delete
 
-snapshots.presetShared: Shared preset snapshot
-snapshots.empty: No recall snapshot yet
-snapshots.conversation: 'Conversation {id}'
-snapshots.noContent: This snapshot is empty
-snapshots.details: Recall details
-snapshots.searchTexts: Search terms
-snapshots.noSearch: No search was made
-snapshots.matches: 'Recalled memories ({count})'
 
 common.delete: Delete
 
@@ -139,7 +130,7 @@ guide.openSettings: Open plugin configuration
 guide.rules.title: Choose which conversations use automatic extraction
 guide.rules.text: Open Conversation rules → Capabilities → LivingMemory and set the extraction interval. The default is 60 chat messages. To enable automatic extraction in just one group or one user’s private chat, set the global interval to 0 and the interval for that group or private chat to 60.
 guide.check.title: Try a search with one memory
-guide.check.text: Under Memories, select New memory, choose a preset, and save “I drink my coffee without sugar.” Under Recall test for the same preset, search for “How do I like my coffee?” to see the matches. The test leaves snapshots unchanged. Under Snapshots you can read the snapshot from an actual chat. Expand Recall details to see the search terms and matching memories.
+guide.check.text: Under Memories, select New memory, choose a preset, and save “I drink my coffee without sugar.” Under Recall test for the same preset, search for “How do I like my coffee?” to see the matches. The test leaves snapshots unchanged. In the conversation trace, open 记忆注入 to see the snapshot scope and text. Open 记忆召回 to inspect searches and snapshot changes.
 guide.timing: When extraction and recall run
 guide.buffer.title: Check the chat buffer before raising an interval
 guide.buffer.text: In ChatLuna, open Plugins → Conversation and routing → @chatluna/chat-observer and adjust the buffer limit. Each channel keeps its latest 200 messages by default. Extraction and recall can only count chats still in that buffer. For example, a 300-message extraction interval can never be reached with a 200-message buffer. Even with a shorter interval, messages evicted between checks cannot be read later.

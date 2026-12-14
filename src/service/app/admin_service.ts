@@ -6,7 +6,6 @@ import type {
     MemoryEntryRecord,
     MemoryMutationInput,
     MemoryScope,
-    MemorySnapshotRecord,
     MemoryUpdatePatch,
     PresetPersonaCardInfo,
     PresetSpeakerRecord
@@ -14,8 +13,6 @@ import type {
 import type {
     MemoryListFilter,
     MemoryListQuery,
-    PageResult,
-    SnapshotListQuery,
     UserProfileListQuery
 } from '../../contracts/rpc.ts'
 import type { DreamTriggerResult, MemoryServiceStatus } from '../../contracts/workflows.ts'
@@ -28,10 +25,7 @@ import type { LivingMemoryDreamCoordinator } from '../workflows/dream/coordinato
 import type { LivingMemoryVectorIndexService } from '../vector_index/service.ts'
 import type { LivingMemoryConfig } from '../../contracts/workflows.ts'
 import { createMemoryServiceStatus } from './config_status.ts'
-import {
-    filterSnapshotList,
-    filterUserProfileList
-} from '../../query.ts'
+import { filterUserProfileList } from '../../query.ts'
 import { createSpeakerKey } from '../memory/speaker_identity.ts'
 import { normalizeManualUserProfileContent } from '../user_profile.ts'
 
@@ -119,20 +113,7 @@ export class LivingMemoryAdminService {
         return this.deps.searchEngine.searchMemoriesDetailed(presetId, input)
     }
 
-    // ── 快照与 Dream ────────────────────────────────────────────────────
-
-    async listSnapshots(
-        query: SnapshotListQuery
-    ): Promise<PageResult<MemorySnapshotRecord>> {
-        return filterSnapshotList(
-            await this.deps.repository.listSnapshotsByPreset(query.presetId),
-            query
-        )
-    }
-
-    async deleteSnapshot(snapshotId: string) {
-        await this.deps.repository.deleteSnapshot(snapshotId)
-    }
+    // ── Dream ────────────────────────────────────────────────────
 
     runDream(presetId: string): Promise<DreamTriggerResult> {
         this.deps.vectorIndex.assertPresetReady(presetId)

@@ -248,10 +248,13 @@ describe('LivingMemoryConversationHooks', () => {
                 const agent = h.agent()
                 await h.begin(agent, 1)
                 const [injection] = await h.request(agent)
+                await h.dispatch(agent, 1, [injection])
                 assert.equal(injectionBody(injection.content), `<memory>\n- ${expected}\n</memory>`)
                 await h.send([2])
                 await h.observed(2, 'answer', { self: true })
                 await h.turn(agent)
+                const label = expected === '本会话' ? '会话独立快照' : '预设共享快照'
+                assert.equal(h.records[0].end?.summary, label + '\n\n第 1 次请求\n' + injectionBody(injection.content))
                 assert.deepEqual(h.recalls, [])
             }
         })
@@ -307,12 +310,23 @@ describe('LivingMemoryConversationHooks', () => {
         assert.deepEqual(h.records, [{
             anchor: { sessionId: 'session-1', turn: 1 }, info: { title: '记忆注入' },
             end: { status: 'ok', summary: [
+                '会话独立快照',
                 '第 1–2 次请求\n' + injectionBody(snapshot.content),
                 '第 3 次请求\n' + injectionBody(second.at(-1)!.content),
                 '第 4 次请求\n' + injectionBody(retry.at(-1)!.content) + '\n\n用户画像：无',
                 '第 5 次请求\n无'
             ].join('\n\n') }
         }])
+    })
+
+    it('omits the snapshot label when only user profiles are enabled', async () => {
+        const h = createHarness({ rules: { enableSnapshotInjection: false, enableUserProfileInjection: true } })
+        await h.observed(1, '问')
+        const agent = h.agent()
+        await h.begin(agent, [h.user(1)])
+        await h.dispatch(agent, 1, await h.request(agent))
+        await h.turn(agent)
+        assert.equal(h.records[0].end?.summary, '第 1 次请求\n<users_profile>\n测试画像\n</users_profile>')
     })
 
     it('uses the identified notice when dispatch moves it and drops one section', async () => {
@@ -327,7 +341,7 @@ describe('LivingMemoryConversationHooks', () => {
         const moved = { ...messages[1], content: [{ type: 'text' as const, text: snapshot }] }
         await h.dispatch(agent, 1, messages, [moved, { role: 'user', content: user.content }])
         await h.turn(agent)
-        assert.equal(h.records[0].end?.summary, `第 1 次请求\n${snapshot}\n\n用户画像：无`)
+        assert.equal(h.records[0].end?.summary, `会话独立快照\n\n第 1 次请求\n${snapshot}\n\n用户画像：无`)
     })
 
     it('records only dispatched injections in their own turn, including interrupted turns', async () => {
@@ -349,8 +363,8 @@ describe('LivingMemoryConversationHooks', () => {
         await h.dispatch(agent, 3, await h.request(agent, sent))
         await h.turn(agent)
         assert.deepEqual(h.records.map(row => [row.anchor, row.end?.summary]), [
-            [{ sessionId: 'session-1', turn: 2 }, '第 1 次请求\n无\n\n第 2 次请求\n<memory>\n- 回合一\n</memory>'],
-            [{ sessionId: 'session-1', turn: 3 }, '第 1 次请求\n无']
+            [{ sessionId: 'session-1', turn: 2 }, '会话独立快照\n\n第 1 次请求\n无\n\n第 2 次请求\n<memory>\n- 回合一\n</memory>'],
+            [{ sessionId: 'session-1', turn: 3 }, '会话独立快照\n\n第 1 次请求\n无']
         ])
 
         const off = createHarness({ rules: { enableSnapshotInjection: false, enableUserProfileInjection: false } })

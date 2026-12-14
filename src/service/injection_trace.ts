@@ -1,3 +1,4 @@
+import type { SnapshotScope } from '../contracts/memory.ts'
 import type { AgentDispatchEvent } from '@chatluna/agent'
 import type { ConversationsService, RunAnchor } from '@chatluna/conversations'
 import { contentText, type ChatMessage } from '@chatluna/message'
@@ -23,12 +24,16 @@ export class InjectionTrace {
         this.ranges.push({ first, last: first, text })
     }
 
-    finish(conversations: ConversationsService, anchor: RunAnchor) {
+    finish(conversations: ConversationsService, anchor: RunAnchor, snapshotScope: SnapshotScope | undefined) {
         if (!this.ranges.length) return
-        const summary = this.ranges.map(({ first, last, text }) => {
+        const sections = this.ranges.map(({ first, last, text }) => {
             const range = first === last ? first : `${first}–${last}`
             return `第 ${range} 次请求\n${text || '无'}`
-        }).join('\n\n')
+        })
+        if (snapshotScope) {
+            sections.unshift(snapshotScope.conversationId === null ? '预设共享快照' : '会话独立快照')
+        }
+        const summary = sections.join('\n\n')
         return conversations.record(anchor, { title: '记忆注入' }).end({ status: 'ok', summary })
     }
 

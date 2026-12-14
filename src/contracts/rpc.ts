@@ -21,11 +21,6 @@ export interface MemoryListFilter {
 
 export interface MemoryListQuery extends MemoryListFilter, PageRequest {}
 
-export interface SnapshotListQuery extends PageRequest {
-    presetId: string
-    conversationId?: string
-}
-
 export interface UserProfileListQuery extends PageRequest {
     presetId: string
     keyword?: string
