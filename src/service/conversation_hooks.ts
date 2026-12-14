@@ -3,7 +3,7 @@ import type { Context, Disposable } from 'cordis'
 import type { Agent } from '@chatluna/agent'
 import type { ObservedEvent } from '@chatluna/chat-observer'
 import type {} from '@chatluna/chat'
-import type {} from '@chatluna/conversations'
+import type { RunAnchor } from '@chatluna/conversations'
 import { ChatMessage, type ChatMessageMeta } from '@chatluna/message'
 import { InjectionTrace, type InjectionSection } from './injection_trace.ts'
 import { createSpeakerKey } from './memory/speaker_identity.ts'
@@ -37,6 +37,7 @@ interface ConversationState {
 }
 
 interface Delivery {
+    anchor: RunAnchor
     settings: RouteSettings
     routeId: string | undefined
     pendingMessageIds: Set<string>
@@ -221,7 +222,10 @@ export class LivingMemoryConversationHooks {
             const beforeWakeIds = new Set(opening.slice(0, wakeIndex).map(input => input.id))
             const trace = settings.enableSnapshotInjection || settings.enableUserProfileInjection ? new InjectionTrace() : undefined
             this.turns.set(agent, { state, settings, speakerKeys, beforeWakeIds, routeId, number: turn, trace })
-            state.deliveries.set(turn, { settings, routeId, pendingMessageIds: new Set(), drained: false })
+            state.deliveries.set(turn, {
+                anchor: { sessionId: head.sessionId, turn },
+                settings, routeId, pendingMessageIds: new Set(), drained: false
+            })
         } catch (error) {
             this.options.logger.summary('准备本轮记忆上下文失败', key, 'warn', error)
         }
@@ -384,7 +388,10 @@ export class LivingMemoryConversationHooks {
         const rows = this.recentChat(key, settings, position, routeId)
         if (rows.at(-1)?.position !== position) return
         const history = toHistoryTranscriptMessages(scope, rows)
-        await this.options.recall.queue(settings, scope, history, position, routeId)
+        await this.options.recall.queue(settings, scope, history, position, {
+            routeId,
+            record: title => this.ctx.conversations.record(delivery.anchor, { title })
+        })
     }
 
     private async queueExtraction(state: ConversationState, settings: RouteSettings, eligiblePosition: number, routeId: string) {

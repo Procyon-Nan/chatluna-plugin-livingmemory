@@ -966,6 +966,27 @@ it('does not recall for a notice without a wake', async () => {
     assert.equal(h.recalls.length, 0)
 })
 
+it('keeps a pending recall on its original turn while later turns exceed the interval', async () => {
+    const gate = Promise.withResolvers<void>()
+    const h = createHarness({ recallInterval: 3, onRecallModel: () => gate.promise })
+    for (const turn of [1, 2, 3]) {
+        const agent = h.agent(turn)
+        await h.observed(turn * 2, 'question')
+        await h.begin(agent, turn * 2)
+        await h.send([turn * 2 + 1], turn)
+        await h.observed(turn * 2 + 1, 'reply', { self: true })
+        await h.turn(agent)
+    }
+    assert.deepEqual(h.records.map(row => row.end?.summary), [
+        undefined, '上一次召回仍在进行 · 2/3 条', '上一次召回仍在进行 · 4/3 条'
+    ])
+    gate.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(h.records[0].anchor, { sessionId: 'session-1', turn: 1 })
+    assert.equal(h.records[0].end?.summary, '沿用当前快照')
+    assert.equal(h.records.length, 3)
+})
+
 it('checks the recall interval after delivery and counts both user and bot messages', async () => {
     const inputs: string[] = []
     const h = createHarness({ recallInterval: 3, onRecallModel: input => { inputs.push(input) } })
@@ -981,6 +1002,7 @@ it('checks the recall interval after delivery and counts both user and bot messa
     assert.equal(inputs.length, 2)
     assert.match(inputs[0], /reply 1/u)
     assert.match(inputs[1], /reply 3/u)
+    assert.equal(h.records[1].end?.summary, '等待召回 · 2/3 条')
 })
 
 it('resolves the session only at turn start and recovers from a failed lookup on the next turn', async () => {

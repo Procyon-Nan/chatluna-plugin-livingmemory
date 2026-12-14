@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import type { PluginRun, PluginRunCall, PluginRunResult } from '@chatluna/conversations'
 import type { Context } from 'cordis'
 import type { ChatOptions as ChatInvocation, ChatResult } from '@chatluna/ai-runtime/ops'
 import { ModelId, ProviderId } from '@chatluna/symbol'
@@ -139,26 +140,19 @@ const createHarness = (options: HarnessOptions) => {
         }
     } as unknown as LivingMemorySearchEngine
 
-    const executor = new LivingMemoryAgenticRecallExecutor(
-        ctx,
-        config,
-        searchEngine,
-        new LivingMemoryLogger(
-            {
-                info: (message: unknown) => debugMessages.push(String(message)),
-                warn: () => {},
-                error: () => {}
-            } as never,
-            () => true
-        )
-    )
+    const executor = new LivingMemoryAgenticRecallExecutor(ctx, config, searchEngine)
+    const logger = new LivingMemoryLogger({
+        info: (message: unknown) => debugMessages.push(String(message)),
+        warn: () => {},
+        error: () => {}
+    } as never, () => true)
     const saved: string[] = []
     return {
         invocations,
         debugMessages,
         searchInvocations,
         saved,
-        run: () =>
+        run: (trace: PluginRun = { async call() {}, async result() {}, async end() {} }) =>
             executor.run(
                 config,
                 scope,
@@ -166,7 +160,7 @@ const createHarness = (options: HarnessOptions) => {
                 [],
                 async (item) => {
                     saved.push(item.finalText)
-                }
+                }, logger, new AbortController().signal, trace
             )
     }
 }
@@ -179,6 +173,26 @@ const toolResultText = (message: ChatSpecMessage | undefined) =>
         .filter((block) => block.type === 'tool-result')
         .map((block) => (block.output.type === 'text' ? block.output.value : ''))
         .join('')
+
+it('traces corrected calls with the exact results returned to the recall model', async () => {
+    const harness = createHarness({
+        responses: [searchCall('a', {}), searchCall('b'), passCall()],
+        search: async () => [createSearchResult('trace')]
+    })
+    const calls: PluginRunCall[] = []
+    const results = new Map<string, PluginRunResult>()
+    await harness.run({
+        async call(call) { calls.push(call) },
+        async result(id, result) { results.set(id, result) },
+        async end() {}
+    })
+    assert.equal(calls.length, 3)
+    assert.deepEqual(calls[1].input, { searchTexts: ['记忆'] })
+    const messages = toolMessages(harness.invocations[2])
+    assert.deepEqual(results.get(calls[0].id), { error: toolResultText(messages[0]) })
+    assert.deepEqual(results.get(calls[1].id), { output: toolResultText(messages[1]) })
+    assert.deepEqual(results.get(calls[2].id), { output: '{"updated":false}' })
+})
 
 it('runs one search then commits the snapshot', async () => {
     const search = searchCall('search-1')
@@ -351,7 +365,12 @@ it('propagates hard search service failures', async () => {
         }
     })
 
-    await assert.rejects(harness.run(), /database unavailable/u)
+    const results: PluginRunResult[] = []
+    await assert.rejects(harness.run({
+        async call() {}, async end() {},
+        async result(_id, result) { results.push(result) }
+    }), /database unavailable/u)
+    assert.deepEqual(results, [{ error: 'database unavailable' }])
 })
 
 it('propagates failed or aborted model results without executing partial calls or retrying', async () => {

@@ -1,3 +1,4 @@
+import type { PluginRun } from '@chatluna/conversations'
 import type { RouteSettings } from '../../../routing.ts'
 import type { Context } from 'cordis'
 import type {
@@ -207,8 +208,7 @@ export class LivingMemoryAgenticRecallExecutor {
     constructor(
         private readonly ctx: Context,
         private readonly config: RecallModels,
-        private readonly searchEngine: LivingMemorySearchEngine,
-        private readonly logger: LivingMemoryLogger
+        private readonly searchEngine: LivingMemorySearchEngine
     ) {}
 
     async run(
@@ -217,10 +217,11 @@ export class LivingMemoryAgenticRecallExecutor {
         chatHistory: string,
         snapshotLines: readonly string[],
         saveSnapshot: (item: AgenticMemorySnapshotItem) => Promise<void>,
-        runLogger: LivingMemoryLogger = this.logger,
-        signal?: AbortSignal
+        runLogger: LivingMemoryLogger,
+        signal: AbortSignal,
+        trace: PluginRun
     ): Promise<AgenticMemorySnapshotItem | null> {
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         const prompt = buildSnapshotRecallPrompts({
             assistantLabel: resolveScopeAssistantLabel(scope),
             chatHistory,
@@ -248,7 +249,8 @@ export class LivingMemoryAgenticRecallExecutor {
             }),
             logger: runLogger,
             stage: 'recall',
-            ...(signal === undefined ? {} : { signal })
+            trace,
+            signal
         })
         const modelCalls = await loop.runUntilConclusion({
             maxModelCalls: agenticRecallMaxModelCalls,

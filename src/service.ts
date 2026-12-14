@@ -153,12 +153,7 @@ export default class LivingmemoryService extends Service {
             config.subModel,
             this.history,
             this.repository,
-            new LivingMemoryAgenticRecallExecutor(
-                ctx,
-                config,
-                this.searchEngine,
-                this.logger
-            ),
+            new LivingMemoryAgenticRecallExecutor(ctx, config, this.searchEngine),
             this.logger
         )
         this.extractionCoordinator = new LivingMemoryExtractionCoordinator(

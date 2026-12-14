@@ -66,7 +66,6 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         tools,
         logger,
         stage: 'dream',
-        multipleToolCalls: 'sequential',
         history,
         prepareMessages: () => history.prepareMessages(maxTokenLimit, signal),
         onModelCall: fold => history.recordUsage(fold.usage),

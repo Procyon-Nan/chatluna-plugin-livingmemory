@@ -1,9 +1,10 @@
+import type { PluginRun } from '@chatluna/conversations'
 import { ModelError, type ChatSpecMessage } from '@chatluna/ai'
 import type { ChatResult } from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
-import type { JsonSchemaNode } from '@chatluna/message'
+import type { ChatToolCallBlock, JsonSchemaNode } from '@chatluna/message'
 import { schemasteryToJsonSchemaNode } from '@chatluna/schema'
-import { formatErrorDetails } from '../shared/utils.ts'
+import { formatErrorDetails, toError } from '../shared/utils.ts'
 import { formatLogScope, type LivingMemoryLogger } from '../logging/logger.ts'
 import { ModelCallLogs, modelStageLabels } from '../logging/model_calls.ts'
 import {
@@ -19,19 +20,16 @@ export type LivingMemoryToolLoopOptions = {
     system: string
     tools: readonly LivingMemoryLoopTool[]
     logger: LivingMemoryLogger
-    stage: 'recall' | 'dream'
-    /**
-     * 一次响应里出现多个工具调用时的处理：`reject` 整轮丢弃并追加纠正消息
-     * （召回要求逐个提交）；`sequential` 依次执行（Dream 允许一次改多条）。
-     */
-    multipleToolCalls?: 'reject' | 'sequential'
-    /** 每轮模型调用结束后回调，用于记录用量。 */
-    onModelCall?(result: ChatResult): void
-    /** 取消信号：每轮模型调用与每次工具执行前检查。 */
-    signal?: AbortSignal
-    /** 发起下一轮前准备历史，例如压缩早期批次。 */
-    prepareMessages?(): Promise<readonly ChatSpecMessage[]>
-} & ({ input: string } | { history: LivingMemoryChatHistory })
+} & (
+    | { stage: 'recall'; input: string; trace: PluginRun; signal: AbortSignal }
+    | {
+        stage: 'dream'
+        history: LivingMemoryChatHistory
+        signal?: AbortSignal
+        prepareMessages(): Promise<readonly ChatSpecMessage[]>
+        onModelCall(result: ChatResult): void
+    }
+)
 
 const missingToolCallMessage =
     '你必须调用任务限定的工具提交结果。不要输出普通文本、Markdown 或解释说明。'
@@ -48,7 +46,7 @@ export class LivingMemoryToolLoop {
 
     constructor(private readonly options: LivingMemoryToolLoopOptions) {
         this.log = new ModelCallLogs(options.logger, options.stage)
-        this.history = 'history' in options ? options.history : {
+        this.history = options.stage === 'dream' ? options.history : {
             messages: [{ role: 'user', content: textBlocks(options.input) }]
         }
         this.specs = options.tools.map((tool) => ({
@@ -79,12 +77,12 @@ export class LivingMemoryToolLoop {
 
     /** 执行一次模型调用，返回本轮成功执行的工具名；协议纠正也占一轮。 */
     async runRound(step: number): Promise<string[]> {
-        const { signal, prepareMessages, onModelCall } = this.options
+        const { signal } = this.options
         signal?.throwIfAborted()
-        const messages = prepareMessages ? await prepareMessages() : this.history.messages
+        const messages = this.options.stage === 'dream' ? await this.options.prepareMessages() : this.history.messages
         const fold = await this.callModel(messages, step)
         signal?.throwIfAborted()
-        onModelCall?.(fold)
+        if (this.options.stage === 'dream') this.options.onModelCall(fold)
 
         if (fold.toolCalls.length === 0) {
             this.history.messages.push({
@@ -93,10 +91,13 @@ export class LivingMemoryToolLoop {
             })
             return []
         }
-        if (
-            fold.toolCalls.length > 1 &&
-            this.options.multipleToolCalls !== 'sequential'
-        ) {
+        if (this.options.stage === 'recall' && fold.toolCalls.length > 1) {
+            const { trace } = this.options
+            for (const [index, call] of fold.toolCalls.entries()) {
+                const id = `${step}:${index}`
+                void trace.call({ id, name: call.toolName, input: call.input })
+                void trace.result(id, { error: multipleToolCallsMessage })
+            }
             this.history.messages.push({
                 role: 'user',
                 content: textBlocks(multipleToolCallsMessage)
@@ -111,10 +112,7 @@ export class LivingMemoryToolLoop {
         const successfulTools: string[] = []
         for (const call of fold.toolCalls) {
             signal?.throwIfAborted()
-            const outcome = await runLivingMemoryToolCall(
-                this.toolsByName.get(call.toolName),
-                call
-            )
+            const outcome = await this.runTool(call, step)
             this.options.logger.diagnosticSummary(fields => ({
                 event: `${modelStageLabels[this.options.stage]}工具结果`,
                 detail: `${formatLogScope(fields)}; 调用序号：${step}; 工具：${call.toolName}`,
@@ -135,6 +133,23 @@ export class LivingMemoryToolLoop {
             })
         }
         return successfulTools
+    }
+
+    private async runTool(call: ChatToolCallBlock, step: number) {
+        const tool = this.toolsByName.get(call.toolName)
+        if (this.options.stage === 'dream') return runLivingMemoryToolCall(tool, call)
+
+        const { trace } = this.options
+        const id = String(step)
+        void trace.call({ id, name: call.toolName, input: call.input })
+        try {
+            const outcome = await runLivingMemoryToolCall(tool, call)
+            void trace.result(id, outcome.ok ? { output: outcome.text } : { error: outcome.text })
+            return outcome
+        } catch (error) {
+            void trace.result(id, { error: toError(error).message })
+            throw error
+        }
     }
 
     private async callModel(

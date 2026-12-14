@@ -1,5 +1,6 @@
 import { PresetTasks } from '../src/service/workflows/preset_tasks.ts'
 import assert from 'node:assert/strict'
+import type { PluginRunEnd } from '@chatluna/conversations'
 import type {
     AgenticMemorySnapshotItem,
     LivingMemoryTranscriptMessage
@@ -19,6 +20,11 @@ import {
 } from './workflow-test-utils.ts'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 
+const delivery = {
+    routeId: 'route',
+    record: () => ({ async call() {}, async result() {}, async end() {} })
+}
+
 const scope = { ...baseScope, sessionId: 'session-1' }
 
 const chatHistory: LivingMemoryTranscriptMessage[] = [
@@ -29,7 +35,7 @@ const chatHistory: LivingMemoryTranscriptMessage[] = [
 type AgenticRun = (
     chatHistory: string,
     runLogger: LivingMemoryLogger,
-    signal?: AbortSignal
+    signal: AbortSignal
 ) => Promise<AgenticMemorySnapshotItem | null>
 
 const defaultRun: AgenticRun = async () => createSnapshotItem('记得')
@@ -68,7 +74,7 @@ const createCoordinator = (options: {
                 _snapshotLines,
                 saveSnapshot,
                 runLogger: LivingMemoryLogger,
-                signal?: AbortSignal
+                signal: AbortSignal
             ) => {
                 const snapshot = await run(chatHistory, runLogger, signal)
                 if (snapshot !== null) await saveSnapshot(snapshot)
@@ -90,12 +96,12 @@ it('isolates custom sources for recall without changing which snapshot the conve
         getLatestSnapshotByScope: async scope => { snapshots.push(scope.conversationId); return undefined }
     }, { run: async (_rules, source) => { seen.push(source.conversationId); return null } }, logger)
     try {
-        await coordinator.queue(rules, shared, chatHistory, 1, 'A')
-        await coordinator.queue(rules, shared, chatHistory, 2, 'B')
+        await coordinator.queue(rules, shared, chatHistory, 1, { ...delivery, routeId: 'A' })
+        await coordinator.queue(rules, shared, chatHistory, 2, { ...delivery, routeId: 'B' })
         await waitFor(() => seen.length === 2, 'recall in both sources')
         assert.deepEqual(seen, ['A', 'B'])
         assert.deepEqual(snapshots, [shared.conversationId, shared.conversationId])
-        await assert.rejects(coordinator.queue(rules, shared, chatHistory, 3), /来源路由/u)
+        await assert.rejects(coordinator.queue(rules, shared, chatHistory, 3, { ...delivery, routeId: '' }), /来源路由/u)
     } finally {
         await coordinator.stop()
     }
@@ -115,7 +121,7 @@ it('clears a shared snapshot after pending recall without touching the private s
             }
         }, logger)
         try {
-            await coordinator.queue({ recallIntervalMessages: 2, snapshotMaxLines: 5, enableConversationIsolation: false, snapshotScope: 'preset' }, scope, chatHistory, 1)
+            await coordinator.queue({ recallIntervalMessages: 2, snapshotMaxLines: 5, enableConversationIsolation: false, snapshotScope: 'preset' }, scope, chatHistory, 1, delivery)
             const cleared = coordinator.clearSnapshot(shared)
             gate.resolve()
             assert.equal(await cleared, true)
@@ -146,9 +152,9 @@ it('edits a shared snapshot in order while retaining the triggering conversation
         const rules = { recallIntervalMessages: 2, snapshotMaxLines: 5, enableConversationIsolation: false, snapshotScope: 'preset' as const }
         const shared = { presetId: scope.presetId, conversationId: null }
         try {
-            await coordinator.queue(rules, { ...scope, conversationId: 'A' }, chatHistory, 1)
+            await coordinator.queue(rules, { ...scope, conversationId: 'A' }, chatHistory, 1, delivery)
             await waitFor(() => started.length === 1, 'A starts')
-            await coordinator.queue(rules, { ...scope, conversationId: 'B' }, chatHistory, 1)
+            await coordinator.queue(rules, { ...scope, conversationId: 'B' }, chatHistory, 1, delivery)
             assert.deepEqual(started, ['A'])
             gate.resolve()
             await waitFor(() => started.length === 2, 'B starts')
@@ -176,7 +182,7 @@ it('replaces a queued recall with the first turn after a conversation reset', as
     } })
     const rules = { ...coordinator.rules, snapshotScope: 'preset' as const }
     const send = (conversationId: string, text: string) => coordinator.queue(
-        rules, { ...scope, conversationId }, [{ ...chatHistory[1], contentLines: [text] }], 1
+        rules, { ...scope, conversationId }, [{ ...chatHistory[1], contentLines: [text] }], 1, delivery
     )
     try {
         await send('A', 'A')
@@ -199,6 +205,10 @@ it('persists the agentic snapshot', async () => {
     const captured = createCapturedLogger(false)
     const coordinator = createCoordinator({
         repository: {
+            getLatestSnapshotByScope: async () => ({
+                ...scope, id: 'snapshot', createdAt: new Date(), query: '',
+                items: [createSnapshotItem('previous context')]
+            }),
             upsertSnapshot: async (_scope, query, items) => {
                 snapshots.push({ query, items })
             }
@@ -207,7 +217,11 @@ it('persists the agentic snapshot', async () => {
         logger: captured.logger
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    const ends: PluginRunEnd[] = []
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, {
+        ...delivery,
+        record: () => ({ ...delivery.record(), async end(event) { ends.push(event) } })
+    })
     await waitFor(
         () =>
             captured.info.some((message) =>
@@ -217,6 +231,7 @@ it('persists the agentic snapshot', async () => {
     )
 
     assert.equal(snapshots.length, 1)
+    assert.deepEqual(ends, [{ status: 'ok', summary: '已更新快照（+ 新增，- 删除）\n- previous context\n+ remembered context' }])
     const snapshot = createSnapshotItem('  remembered context  ')
     assert.equal(snapshots[0].query, JSON.stringify(snapshot.toolCallSummary))
     assert.deepEqual(snapshots[0].items, [snapshot])
@@ -238,7 +253,7 @@ it('keeps the previous snapshot when the agent passes', async () => {
         logger: captured.logger
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(
         () =>
             captured.info.some((message) =>
@@ -262,13 +277,13 @@ it('skips empty chat history without reading a snapshot or consuming the interva
         recallIntervalMessages: 10
     })
 
-    await coordinator.queue(coordinator.rules, scope, [], 100)
+    await coordinator.queue(coordinator.rules, scope, [], 100, delivery)
     await new Promise<void>((resolve) => setImmediate(resolve))
     assert.equal(snapshotReads, 0)
     assert.equal(runCalls, 0)
 
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 101)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 101, delivery)
     await waitFor(() => runCalls === 1, 'first nonempty chat window')
 })
 
@@ -284,7 +299,7 @@ it('skips recall when subModel is not configured', async () => {
         logger: captured.logger
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
 
     assert.equal(runCalls, 0)
 
@@ -312,9 +327,9 @@ it('serializes recall runs for the same scope without persisted running state', 
         logger: captured.logger
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     // 间隔已满足：第二次请求越过间隔检查，只能被运行锁拦下
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 101)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 101, delivery)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.equal(runCalls, 1)
 
@@ -340,7 +355,7 @@ it('logs the failure when the agentic executor throws', async () => {
         }
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(() => captured.warnings.length === 1, 'failed agentic recall')
 
     assert.match(String(captured.warnings[0]), /agentic failure/u)
@@ -357,7 +372,7 @@ it('logs the failure when snapshot persistence throws', async () => {
         }
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(() => captured.warnings.length === 1, 'failed snapshot write')
 
     assert.match(String(captured.warnings[0]), /snapshot write failure/u)
@@ -379,12 +394,12 @@ it('retries immediately after a failed recall instead of waiting out the interva
         recallIntervalMessages: 10
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(() => captured.warnings.length === 1, 'failed first recall')
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     // 日志没有新消息：锚点若未清除，这次请求会被间隔拦下
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(() => runCalls === 2, 'immediate retry')
 })
 
@@ -400,20 +415,20 @@ it('gates recall by message gap since the last executed recall', async () => {
     })
 
     // 首启无锚点：立即召回
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(() => snapshots.length === 1, 'first immediate recall')
 
     // 间隔不足：跳过
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 105)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 105, delivery)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.equal(snapshots.length, 1)
 
     // 达到间隔：再次执行并前移锚点
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 110)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 110, delivery)
     await waitFor(() => snapshots.length === 2, 'second recall after gap')
 
     // 锚点已前移到 110：新一轮间隔从上次执行点重新计
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 115)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 115, delivery)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.equal(snapshots.length, 2)
 })
@@ -427,22 +442,22 @@ it('counts chat messages rather than sparse history positions for recall interva
         repository: { upsertSnapshot: async () => { snapshots += 1 } }
     })
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(() => snapshots === 1, 'first recall at position 100')
     await new Promise<void>((resolve) => setImmediate(resolve))
 
     // 中间的 899 个日志位置可以属于工具与标记；这里只多了一条聊天。
     positions.push(1000)
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 1000)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 1000, delivery)
     assert.equal(snapshots, 1)
 
     positions.push(1500)
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 1500)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 1500, delivery)
     await waitFor(() => snapshots === 2, 'recall after two actual chats')
     await new Promise<void>((resolve) => setImmediate(resolve))
 
     positions.push(3000)
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 3000)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 3000, delivery)
     assert.equal(snapshots, 2, 'the next interval starts at the last recalled chat')
     await coordinator.stop()
 })
@@ -458,12 +473,12 @@ it('starts a new recall interval on every preset switch including switching back
 
     for (const [index, active] of [scope, presetB, scope].entries()) {
         coordinator.clearByConversation(scope.conversationId)
-        await coordinator.queue(coordinator.rules, active, chatHistory, 100)
+        await coordinator.queue(coordinator.rules, active, chatHistory, 100, delivery)
         await waitFor(() => snapshots === index + 1, 'first recall after preset change')
         await new Promise<void>((resolve) => setImmediate(resolve))
     }
 
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     assert.equal(snapshots, 3, 'unchanged scope still obeys its current interval')
     await coordinator.stop()
 })
@@ -477,7 +492,7 @@ it('cancels an in-flight recall without logging a failure', async () => {
         run: async (_history, _logger, signal) => {
             signalSeen = signal
             await new Promise((resolve, reject) =>
-                signal!.addEventListener('abort', () => reject(signal!.reason), {
+                signal.addEventListener('abort', () => reject(signal.reason), {
                     once: true
                 })
             )
@@ -485,7 +500,7 @@ it('cancels an in-flight recall without logging a failure', async () => {
         }
     })
     // 先让运行器拿到取消信号：队列在下一轮事件循环才启动运行。
-    const queued = coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    const queued = coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await waitFor(() => signalSeen !== undefined, 'recall running')
     void queued
 
@@ -493,7 +508,7 @@ it('cancels an in-flight recall without logging a failure', async () => {
     assert.deepEqual(captured.warnings, [])
 
     // 停止后不再接收新触发
-    await coordinator.queue(coordinator.rules, scope, chatHistory, 100)
+    await coordinator.queue(coordinator.rules, scope, chatHistory, 100, delivery)
     await new Promise((resolve) => setTimeout(resolve, 20))
     assert.deepEqual(captured.warnings, [])
 })
@@ -508,7 +523,7 @@ it('discards an in-flight snapshot when clearing a preset or resetting its conve
             repository: { upsertSnapshot: async () => { saved.push('saved') } }
         })
         try {
-            await coordinator.queue(coordinator.rules, scope, chatHistory, 1)
+            await coordinator.queue(coordinator.rules, scope, chatHistory, 1, delivery)
             await entered.promise
             const clearing = reset === 'preset'
                 ? PresetTasks.clear(scope.presetId, [coordinator.tasks], async () => { saved.push('cleared') })
@@ -516,7 +531,7 @@ it('discards an in-flight snapshot when clearing a preset or resetting its conve
             release.resolve()
             await clearing
             assert.deepEqual(saved, reset === 'preset' ? ['cleared'] : [])
-            await coordinator.queue(coordinator.rules, scope, chatHistory, 2)
+            await coordinator.queue(coordinator.rules, scope, chatHistory, 2, delivery)
             await waitFor(() => saved.includes('saved'), 'new recall after reset')
         } finally {
             release.resolve()
