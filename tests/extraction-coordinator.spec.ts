@@ -170,10 +170,10 @@ const createHarness = (
         extractor,
         { resolveOrGenerateCardText: async () => '你是测试助手。' },
         captured.logger,
-        (_preset, ids, _speakers, dream) => {
+        (_preset, { memories }, dream) => {
             options.onExtracted?.()
             dreamFlags.push(dream)
-            queued.push(ids)
+            queued.push(memories.map(entry => entry.id))
         }
     )
     return {
@@ -746,7 +746,14 @@ describe('LivingMemoryExtractionCoordinator', () => {
         const row = harness.traces.at(-1)!
         assert.equal(row.title, '记忆提取')
         assert.equal(row.end?.status, 'ok')
-        assert.match(row.end!.summary!, /新增 1 条记忆[\s\S]*content-extracted-0/u)
+        assert.ok(row.end!.summary!.includes([
+            '**类别**：事实',
+            '**摘要**：summary-extracted-0',
+            '**正文**：content-extracted-0',
+            '**关键词**：keyword',
+            '**情绪**：neutral',
+            '**重要性**：0.5'
+        ].join('  \n')))
     })
 
     it('submits window speakers with extracted memories for registry coverage', async () => {

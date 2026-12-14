@@ -161,10 +161,11 @@ export default class LivingmemoryService extends Service {
             new LivingMemoryExtractor(ctx, config.mainModel),
             this.presetPersona,
             this.logger,
-            (presetId, memoryIds, speakerKeys, enableAutoDream, record) => {
+            (presetId, { memories, speakers }, enableAutoDream, record) => {
                 if (enableAutoDream) {
-                    this.dreamCoordinator.queueAfterExtraction(presetId, memoryIds, record)
+                    this.dreamCoordinator.queueAfterExtraction(presetId, memories.map(entry => entry.id), record, speakers)
                 } else if (this.config.enableUserProfileGeneration) {
+                    const speakerKeys = [...new Set(memories.flatMap(entry => entry.speakerKeys))]
                     this.userProfiles.queueGeneration(presetId, speakerKeys, record)
                 }
             }

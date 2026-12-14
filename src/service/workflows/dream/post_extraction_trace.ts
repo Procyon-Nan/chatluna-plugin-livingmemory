@@ -1,43 +1,54 @@
 ﻿import type { PluginRun } from '@chatluna/conversations'
 import type { DreamRunResult } from './types.ts'
+import type { DreamMemoryEntryRecord } from '../../../contracts/workflows.ts'
+import type { PresetSpeakerRecord } from '../../../contracts/memory.ts'
+import { formatTraceMemory, type TraceMemory, type TraceSpeakers } from '../trace_memory.ts'
 
-type MemoryText = { id: string; content: string }
-
-/** 分组保留整理前的正文，连续修改时用当前组最近一次写入的内容计算差异。 */
+/** 复用组内已排版的条目，连续修改时以上一次写入结果为准。 */
 export class PostExtractionTrace {
-    private readonly seeds = new Map<string, string>()
-    private readonly contents = new Map<string, string>()
+    private readonly seeds = new Map<string, DreamMemoryEntryRecord>()
+    private readonly formatted = new Map<string, string>()
     private readonly groups: { seedId: string; input: string; results: string[] }[] = []
 
-    constructor(readonly run: PluginRun) {}
+    constructor(readonly run: PluginRun, private speakers: TraceSpeakers = new Map()) {}
 
-    setSeeds(entries: readonly MemoryText[]) {
-        for (const entry of entries) this.seeds.set(entry.id, entry.content)
+    setSeeds(entries: readonly DreamMemoryEntryRecord[]) {
+        for (const entry of entries) this.seeds.set(entry.id, entry)
     }
 
-    beginGroup(entries: readonly MemoryText[]) {
-        this.contents.clear()
-        for (const entry of entries) this.contents.set(entry.id, entry.content)
+    beginGroup(entries: readonly DreamMemoryEntryRecord[], speakers: readonly PresetSpeakerRecord[]) {
+        this.speakers = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
+        this.formatted.clear()
         // 分组和刷新都保留原顺序，首条是本次提取的新记忆。
         const [seed, ...related] = entries
         const input = [
-            `第 ${this.groups.length + 1} 组 · ${entries.length} 条记忆`,
-            '新记忆',
-            '- ' + seed.content,
-            '关联记忆',
-            ...related.map(entry => '- ' + entry.content)
-        ].join('\n')
+            `**第 ${this.groups.length + 1} 组 · ${entries.length} 条记忆**`,
+            '**新记忆**',
+            this.format(seed),
+            `**关联记忆 · ${related.length} 条**`,
+            ...related.map(entry => this.format(entry))
+        ].join('\n\n')
         this.groups.push({ seedId: seed.id, input, results: [] })
     }
 
-    change(action: string, sources: string[], saved: MemoryText[]) {
-        const lines = [action]
-        for (const id of sources) lines.push('- ' + this.contents.get(id))
-        for (const entry of saved) {
-            lines.push('+ ' + entry.content)
-            this.contents.set(entry.id, entry.content)
+    private format(entry: TraceMemory) {
+        const text = formatTraceMemory(entry, this.speakers)
+        this.formatted.set(entry.id, text)
+        return text
+    }
+
+    change(action: '合并' | '拆分' | '更新' | '归档', sources: string[], saved: TraceMemory[]) {
+        const results = this.groups.at(-1)!.results
+        const before = sources.map(id => this.formatted.get(id)!)
+        results.push(`**${action}记忆**`)
+        if (action === '归档') {
+            results.push(...before)
+            return
         }
-        this.groups.at(-1)!.results.push(lines.join('\n'))
+        results.push(
+            `**${action}前 · ${sources.length} 条**`, ...before,
+            `**${action}后 · ${saved.length} 条**`, ...saved.map(entry => this.format(entry))
+        )
     }
 
     endGroup(skipped?: string) {
@@ -54,13 +65,14 @@ export class PostExtractionTrace {
             `${status[result.status]} · 新记忆 ${memoryIds.length} 条 · 分组 ${this.groups.length} 组 · 未整理 ${untouched.length} 条`,
             `检查 ${result.kept} 条 · 合并 ${result.merged} 次 · 拆分 ${result.split} 次 · 更新 ${result.updated} 条 · 归档 ${result.archived} 条（含合并、拆分来源）`
         ]
-        const sections = [lines.join('\n')]
+        const sections = [lines.join('  \n')]
         for (const group of this.groups) sections.push(group.input, ...group.results)
         if (untouched.length) {
-            sections.push([
-                `未参与整理 · ${untouched.length} 条`,
-                ...untouched.map(id => '- ' + (this.seeds.get(id) ?? `未读取到正文（${id}）`))
-            ].join('\n'))
+            sections.push(`**未参与整理 · ${untouched.length} 条**`)
+            for (const id of untouched) {
+                const entry = this.seeds.get(id)
+                sections.push(entry ? formatTraceMemory(entry, this.speakers) : `未读取到正文（${id}）`)
+            }
         }
         const summary = sections.join('\n\n')
         if (result.status === 'completed') {

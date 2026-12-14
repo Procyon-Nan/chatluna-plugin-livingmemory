@@ -104,7 +104,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         const modelEntries = await withModelMemoryIds(input.repository, input.presetId, entries)
         signal?.throwIfAborted()
         history.startBatch(buildDreamMemoryBatchPrompt(modelEntries, speakers))
-        state.trace?.beginGroup(batch.entries)
+        state.trace?.beginGroup(batch.entries, speakers)
         logger.diagnosticSummary((fields) => ({
             event: 'Dream 批次开始',
             detail: `${formatLogScope(fields)}; 批次：${batch.id}; 总批次：${state.batches.length}; 记忆：${batch.entries.length} 条`

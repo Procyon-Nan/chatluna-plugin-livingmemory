@@ -130,17 +130,22 @@ it('shows changes in order, including edits to an earlier merge result', () => {
         async end(event) { summary = event.summary! }
     })
     trace.setSeeds(['a', 'd', 'e'].map(id => createMemoryEntry(id)))
-    trace.beginGroup([createMemoryEntry('a'), createMemoryEntry('b')])
-    trace.change('合并记忆', ['a', 'b'], [{ id: 'c', content: '合并结果' }])
-    trace.change('更新记忆', ['c'], [{ id: 'c', content: '更新结果' }])
+    trace.beginGroup([createMemoryEntry('a'), createMemoryEntry('b')], [])
+    trace.change('合并', ['a', 'b'], [createMemoryEntry('c')])
+    trace.change('更新', ['c'], [{ ...createMemoryEntry('c'), summary: '更新摘要', content: '更新结果' }])
+    trace.change('拆分', ['c'], [createMemoryEntry('g'), createMemoryEntry('h')])
+    trace.change('归档', ['h'], [])
     trace.endGroup()
-    trace.beginGroup([createMemoryEntry('d'), createMemoryEntry('f')])
+    trace.beginGroup([createMemoryEntry('d'), createMemoryEntry('f')], [])
     trace.endGroup()
     trace.finish({ ...createDreamRunResult(), merged: 1, updated: 1, untouchedSeedIds: ['e'] }, ['a', 'd', 'e'])
     assert.ok(summary.includes('新记忆 3 条 · 分组 2 组 · 未整理 1 条'))
-    assert.ok(summary.includes('第 1 组 · 2 条记忆\n新记忆\n- content-a\n关联记忆\n- content-b\n\n合并记忆'))
-    assert.ok(summary.includes('合并记忆\n- content-a\n- content-b\n+ 合并结果\n\n更新记忆\n- 合并结果\n+ 更新结果'))
-    assert.ok(summary.endsWith('第 2 组 · 2 条记忆\n新记忆\n- content-d\n关联记忆\n- content-f\n\n整理结果 · 全部保留\n\n未参与整理 · 1 条\n- content-e'))
+    assert.match(summary, /第 1 组.*新记忆.*summary-a.*关联记忆.*summary-b.*合并记忆/su)
+    assert.match(summary, /合并前 · 2 条.*summary-a.*summary-b.*合并后 · 1 条.*summary-c/su)
+    assert.match(summary, /更新前 · 1 条.*content-c.*更新后 · 1 条.*更新摘要.*更新结果/su)
+    assert.match(summary, /拆分前 · 1 条.*更新摘要.*更新结果.*拆分后 · 2 条.*summary-g.*summary-h/su)
+    assert.match(summary, /归档记忆.*类别.*summary-h.*content-h.*关联用户/su)
+    assert.match(summary, /第 2 组.*content-d.*content-f.*全部保留.*未参与整理.*summary-e.*content-e/su)
 })
 
 it('lists seeds that never started when planning fails', () => {
@@ -148,10 +153,10 @@ it('lists seeds that never started when planning fails', () => {
     const trace = new PostExtractionTrace({
         async call() {}, async result() {},
         async end(event) { summary = event.summary! }
-    })
-    trace.setSeeds([createMemoryEntry('a')])
+    }, new Map([['user', { speakerLabel: '小林' }]]))
+    trace.setSeeds([{ ...createMemoryEntry('a'), speakerKeys: ['user'] }])
     trace.finish({ ...createDreamRunResult(), status: 'failed', error: 'search failed' }, ['a'])
-    assert.ok(summary.endsWith('未参与整理 · 1 条\n- content-a'))
+    assert.match(summary, /未参与整理 · 1 条.*summary-a.*content-a.*关联用户\*\*：小林/su)
 })
 
 it('runs post-extraction Dream tasks in FIFO order', async () => {
@@ -176,8 +181,8 @@ it('runs post-extraction Dream tasks in FIFO order', async () => {
         { countActiveEntries: async () => 1 },
         logger
     )
-    coordinator.queueAfterExtraction(scope.presetId, ['x'], record)
-    coordinator.queueAfterExtraction(scope.presetId, ['y'], record)
+    coordinator.queueAfterExtraction(scope.presetId, ['x'], record, new Map())
+    coordinator.queueAfterExtraction(scope.presetId, ['y'], record, new Map())
     await waitFor(() => started.length === 1, 'first post-extraction task')
     assert.equal(
         (await coordinator.start(scope.presetId)).reason,
@@ -187,7 +192,7 @@ it('runs post-extraction Dream tasks in FIFO order', async () => {
     await waitFor(() => started.length === 2, 'second post-extraction task')
     await coordinator.stop()
     assert.deepEqual(started, [['x'], ['y']])
-    coordinator.queueAfterExtraction(scope.presetId, ['z'], record)
+    coordinator.queueAfterExtraction(scope.presetId, ['z'], record, new Map())
     assert.deepEqual(started, [['x'], ['y']])
     assert.deepEqual(ended, ['提取后整理', '提取后整理'])
 })

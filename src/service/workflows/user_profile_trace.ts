@@ -1,6 +1,7 @@
 import type { PluginRun } from '@chatluna/conversations'
 import { diffArrays } from 'diff'
 import type { UserProfileGroup, UserProfileOutcome } from '../user_profile.ts'
+import { formatTraceMemory, traceText, type TraceSpeakers } from './trace_memory.ts'
 
 const labels = { created: '生成画像', updated: '更新画像', kept: '保留画像', skipped: '跳过', failed: '失败' }
 
@@ -20,25 +21,27 @@ export class UserProfileTrace {
 
     skip(label: string, count: number, reason: string) {
         this.counts.skipped++
-        this.sections.push(`${label} · ${reason}\n关联记忆 ${count} 条 · 本次使用 0 条`)
+        this.sections.push(`**${traceText(label)} · ${reason}**  \n关联记忆 ${count} 条 · 本次使用 0 条`)
     }
 
-    result(group: UserProfileGroup, outcome: UserProfileOutcome) {
+    result(group: UserProfileGroup, outcome: UserProfileOutcome, speakers: TraceSpeakers) {
         const change = group.existingProfile ? 'updated' : 'created'
         const action = outcome.action === 'generated' ? change : outcome.action
         this.counts[action]++
         const lines = [
-            `${group.speakerLabel} · ${labels[action]}`,
-            `关联记忆 ${group.matchedEntryCount} 条 · 本次使用 ${group.entries.length} 条`,
-            ...group.entries.map(entry => '- ' + entry.content),
-            '',
-            '原因：' + outcome.reason
+            `**${traceText(group.speakerLabel)} · ${labels[action]}**  \n关联记忆 ${group.matchedEntryCount} 条 · 本次使用 ${group.entries.length} 条`,
+            ...group.entries.map(entry => formatTraceMemory(entry, speakers)),
+            '**原因**：' + traceText(outcome.reason)
         ]
         if (outcome.action === 'generated') {
-            if (group.existingProfile) lines.push('画像差异', ...profileDiff(group.existingProfile.content, outcome.content))
-            else lines.push('新增画像', '+ ' + outcome.content)
+            if (group.existingProfile) {
+                const diff = profileDiff(group.existingProfile.content, outcome.content)
+                lines.push('**画像差异**  \n' + traceText(diff.join('\n')))
+            } else {
+                lines.push('**新增画像**  \n' + traceText('+ ' + outcome.content))
+            }
         }
-        this.sections.push(lines.join('\n'))
+        this.sections.push(lines.join('\n\n'))
     }
 
     finish(error?: string, cancelled = false) {

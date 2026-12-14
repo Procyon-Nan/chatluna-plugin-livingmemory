@@ -1,4 +1,5 @@
 import { PostExtractionTrace } from './post_extraction_trace.ts'
+import type { TraceSpeakers } from '../trace_memory.ts'
 import type { ExtractionRecorder } from '../../memory/helpers.ts'
 import { toError } from '../../shared/utils.ts'
 import { randomUUID } from 'node:crypto'
@@ -63,12 +64,12 @@ export class LivingMemoryDreamCoordinator {
         })
     }
 
-    queueAfterExtraction(presetId: string, memoryIds: string[], record: ExtractionRecorder) {
+    queueAfterExtraction(presetId: string, memoryIds: string[], record: ExtractionRecorder, speakers: TraceSpeakers) {
         if (this.tasks.blocked(presetId)) return
         const trace = new PostExtractionTrace(record({
             title: '提取后整理',
             summary: this.queue.has(presetId) ? '已加入当前预设的整理队列' : '已提交 ' + memoryIds.length + ' 条新记忆'
-        }))
+        }), speakers)
         void this.enqueue(presetId, signal => {
             if (signal.aborted) return trace.run.end({ status: 'skipped', summary: '整理已取消' })
             return this.runJob(presetId, { mode: 'post-extraction', memoryIds, trace, record }, signal)

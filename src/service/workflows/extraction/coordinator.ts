@@ -1,7 +1,8 @@
 import type { PluginRun } from '@chatluna/conversations'
-import type { MemoryEntryRecord, MemorySpeaker } from '../../../contracts/memory.ts'
+import type { MemoryEntryRecord } from '../../../contracts/memory.ts'
 import { toError } from '../../shared/utils.ts'
 import { planExtractionChunks } from './chunks.ts'
+import { formatTraceMemory, traceText, type TraceSpeakers } from '../trace_memory.ts'
 import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryExtractor } from './extractor.ts'
 import type { LivingMemoryMessageFormatter } from '../../transcript/message_formatter.ts'
@@ -23,6 +24,11 @@ type ExtractionModel = Pick<LivingMemoryExtractor, 'extract'>
 
 /** 提取排干所需的消息日志读取面。 */
 export type ExtractionMessageLog = Pick<LivingMemoryChatHistory, 'after' | 'head'>
+
+interface SavedExtraction {
+    memories: MemoryEntryRecord[]
+    speakers: TraceSpeakers
+}
 
 interface ExtractionScopeState {
     scope: ChatHistoryScope
@@ -59,8 +65,7 @@ export class LivingMemoryExtractionCoordinator {
         private readonly logger: LivingMemoryLogger,
         private readonly onExtracted: (
             presetId: string,
-            memoryIds: string[],
-            speakerKeys: string[],
+            saved: SavedExtraction,
             enableAutoDream: boolean,
             record: ExtractionRecorder
         ) => void
@@ -250,7 +255,7 @@ export class LivingMemoryExtractionCoordinator {
         state.lastReported = batch.options
         const title = state.failStreak ? '记忆提取 · 重试 ' + state.failStreak : '记忆提取'
         const trace = batch.options.trigger.record({ title })
-        let saved: MemoryEntryRecord[] = []
+        let saved: SavedExtraction | undefined
         try {
             if (messages.length > 0) {
                 const header = await batch.options.formatTranscriptHeader(chunk)
@@ -279,12 +284,11 @@ export class LivingMemoryExtractionCoordinator {
         state.cursorPosition = chunk[chunk.length - 1].position
         state.failStreak = 0
         delete state.chunk
-        if (saved.length && !signal.aborted) {
+        if (saved?.memories.length && !signal.aborted) {
             try {
                 this.onExtracted(
                     batch.scope.presetId,
-                    saved.map(entry => entry.id),
-                    [...new Set(saved.flatMap(entry => entry.speakerKeys))],
+                    saved,
                     batch.options.enableAutoDream,
                     batch.options.trigger.record
                 )
@@ -339,7 +343,7 @@ export class LivingMemoryExtractionCoordinator {
         logger: LivingMemoryLogger,
         signal: AbortSignal,
         trace: PluginRun
-    ): Promise<MemoryEntryRecord[] | false> {
+    ): Promise<SavedExtraction | false | undefined> {
         const payload = this.formatter.toExtractionPayload(messages)
         const input = `${header}\n\n${payload.input}`
 
@@ -382,11 +386,11 @@ export class LivingMemoryExtractionCoordinator {
                 (fields) => `${formatLogScope(fields)}; 原因：${parseError}`,
                 'warn'
             )
-            return []
+            return
         }
 
         const extracted = result.extracted
-        let memories: MemoryEntryRecord[] = []
+        let resultBatch: SavedExtraction | undefined
         if (extracted.length > 0) {
             // 铸键不变量：窗口说话人随记忆一并提交，注册与追加在变更服务
             // 的同一预设级队列操作内完成（注册先行、两事务，依据见
@@ -404,10 +408,15 @@ export class LivingMemoryExtractionCoordinator {
                     'warn'
                 )
             }
-            memories = saved.memories
+            const speakers = new Map(payload.speakers.map(speaker => [speaker.speakerKey, speaker]))
+            resultBatch = { memories: saved.memories, speakers }
             void trace.end({
                 status: 'ok',
-                summary: extractionSummary(payload.sourceOriginMessages.length, saved.memories, payload.speakers, saved.warnings)
+                summary: [
+                    `处理 ${payload.sourceOriginMessages.length} 条消息，新增 ${saved.memories.length} 条记忆`,
+                    ...saved.memories.map(memory => formatTraceMemory(memory, speakers)),
+                    ...saved.warnings.map(traceText)
+                ].join('\n\n')
             })
         } else {
             void trace.end({ status: 'ok', summary: '处理 ' + payload.sourceOriginMessages.length + ' 条消息，未提取到新记忆' })
@@ -417,21 +426,6 @@ export class LivingMemoryExtractionCoordinator {
             event: '记忆提取完成',
             detail: `${formatLogScope(scope)}; 提取记忆：${extracted.length} 条`
         }))
-        return memories
+        return resultBatch
     }
-}
-
-const memoryTypes = { identity: '身份', preference: '偏好', fact: '事实', plan: '计划', context: '背景', other: '其他' }
-
-function extractionSummary(count: number, memories: MemoryEntryRecord[], speakers: MemorySpeaker[], warnings: string[]) {
-    const labels = new Map(speakers.map(speaker => [speaker.speakerKey, speaker.speakerLabel]))
-    const sections = ['处理 ' + count + ' 条消息，新增 ' + memories.length + ' 条记忆']
-    for (const memory of memories) {
-        const lines = ['[' + memoryTypes[memory.type] + '] ' + memory.content]
-        if (memory.keywords.length) lines.push('关键词：' + memory.keywords.join('、'))
-        if (memory.importance !== null) lines.push('重要性：' + memory.importance)
-        if (memory.speakerKeys.length) lines.push('关联用户：' + memory.speakerKeys.map(key => labels.get(key) ?? key).join('、'))
-        sections.push(lines.join('\n'))
-    }
-    return [...sections, ...warnings].join('\n\n')
 }

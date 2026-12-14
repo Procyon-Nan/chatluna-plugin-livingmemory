@@ -211,11 +211,11 @@ export class LivingMemoryUserProfileService {
                 )
             } catch (error) {
                 signal.throwIfAborted()
-                trace?.result(group, { action: 'failed', reason: toError(error).message })
+                trace?.result(group, { action: 'failed', reason: toError(error).message }, speakerByKey)
                 throw error
             }
             counts[outcome.action]++
-            trace?.result(group, outcome)
+            trace?.result(group, outcome, speakerByKey)
         }
 
         return {
