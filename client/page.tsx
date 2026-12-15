@@ -619,7 +619,7 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                                         {renderAvatar(item)}
                                         <span className="min-w-0">
                                             <span className="block text-sm font-medium [overflow-wrap:anywhere]">{profileName(item)}</span>
-                                            <span className="block text-xs text-muted-foreground">{t('profiles.sourceCount', { count: item.sourceMemoryCount })}</span>
+                                            <span className="block text-xs text-muted-foreground">{t('profiles.linkedCount', { count: item.linkedMemoryCount })}</span>
                                         </span>
                                     </button>
                                 </li>
@@ -659,10 +659,10 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                             <section className="livingmemory-profile-group">
                                 <h2 className="mb-3 flex items-center justify-between gap-3 text-sm font-semibold text-muted-foreground">
                                     {t('profiles.linkedMemories')}
-                                    <span className="font-normal tabular-nums">{profile.sourceMemoryCount}</span>
+                                    <span className="font-normal tabular-nums">{profile.linkedMemoryCount}</span>
                                 </h2>
-                                {profile.sourceMemoryCount > 0
-                                    ? <ProfileMemoryList presetId={presetId} profileId={profile.id} count={profile.sourceMemoryCount} />
+                                {profile.linkedMemoryCount > 0
+                                    ? <ProfileMemoryList presetId={presetId} speakerKey={profile.speakerKey} />
                                     : <p className="text-sm text-muted-foreground">{t('profiles.noMemories')}</p>}
                             </section>
                         </article>
@@ -674,36 +674,32 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
     )
 }
 
-function ProfileMemoryList({ presetId, profileId, count }: { presetId: string; profileId: string; count: number }) {
+function ProfileMemoryList({ presetId, speakerKey }: { presetId: string; speakerKey: string }) {
     const t = useT()
-    const { data, error } = useLive('livingmemory.profileMemories', { presetId, profileId })
+    const { data, error } = useLive('livingmemory.profileMemories', { presetId, speakerKey })
     const names = useSpeakerNames(presetId)
     if (error) return <Alert variant="destructive">{error}</Alert>
     if (!data) return <Skeleton className="h-16" />
     return (
-        <>
-            <ol className="divide-y divide-border/50">
-                {data.map((entry, index) => (
-                    <li key={entry.id} className="flex gap-4 py-4">
-                        <span aria-hidden="true" className="pt-0.5 text-xs tabular-nums text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
-                        <div className="min-w-0 flex-1">
-                            <Badge variant="secondary">{t(`type.${entry.type}`)}</Badge>
-                            <span className="ml-2 text-xs text-muted-foreground">{t(`status.${entry.status}`)}</span>
-                            {entry.summary && <h3 className="mt-2 font-semibold [overflow-wrap:anywhere]">{entry.summary}</h3>}
-                            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{entry.content}</p>
-                            <div className="mt-3 space-y-2">
-                                <MemoryFields entry={entry} names={names} />
-                                <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-                                    <span>{t('field.createdAt')} {formatTime(entry.createdAt)}</span>
-                                    <span>{t('field.updatedAt')} {formatTime(entry.updatedAt)}</span>
-                                </p>
-                            </div>
+        <ol className="divide-y divide-border/50">
+            {data.map((entry, index) => (
+                <li key={entry.id} className="flex gap-4 py-4">
+                    <span aria-hidden="true" className="pt-0.5 text-xs tabular-nums text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
+                    <div className="min-w-0 flex-1">
+                        <Badge variant="secondary">{t(`type.${entry.type}`)}</Badge>
+                        {entry.summary && <h3 className="mt-2 font-semibold [overflow-wrap:anywhere]">{entry.summary}</h3>}
+                        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{entry.content}</p>
+                        <div className="mt-3 space-y-2">
+                            <MemoryFields entry={entry} names={names} />
+                            <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                                <span>{t('field.createdAt')} {formatTime(entry.createdAt)}</span>
+                                <span>{t('field.updatedAt')} {formatTime(entry.updatedAt)}</span>
+                            </p>
                         </div>
-                    </li>
-                ))}
-            </ol>
-            {count > data.length && <p className="py-3 text-sm text-muted-foreground">{t('profiles.unavailableMemories', { count: count - data.length })}</p>}
-        </>
+                    </div>
+                </li>
+            ))}
+        </ol>
     )
 }
 

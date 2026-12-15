@@ -238,45 +238,35 @@ it('offers registered speakers in the selected preset even without a profile', a
     })
 })
 
-it('projects a profile with its source memory count', async () => {
+it('lists all active memories for the profile user by update time then importance', async () => {
     await withWebUI(async (ctx, repository, ui) => {
-        const memory = await seed(ctx, repository, '用户喜欢喝咖啡')
+        const presetId = 'preset-1'
         const speaker = testSpeaker('小明')
-        await repository.registerSpeakers('preset-1', [speaker])
-        await repository.replaceUserProfile('preset-1', {
-            speakerKey: speaker.speakerKey,
-            speakerLabel: speaker.speakerLabel,
-            content: '喜欢咖啡',
-            sourceMemoryIds: [memory.id]
+        const { speakerKey, speakerLabel } = speaker
+        await repository.registerSpeakers(presetId, [speaker])
+        const create = (content: string, importance: number, status: 'active' | 'archived' = 'active', preset = presetId) =>
+            repository.createMemory({ presetId: preset, conversationId: '' }, {
+                type: 'fact', content, importance, status
+            }, [speakerKey])
+        const older = await create('旧记忆', 1)
+        const low = await create('次要记忆', 0.2)
+        const high = await create('重要记忆', 0.8)
+        await create('已归档', 1, 'archived')
+        await create('其他预设', 1, 'active', 'other')
+        await seed(ctx, repository, '无关联')
+        await ctx.database.set('living_memory_entry', { id: older.id }, { updatedAt: new Date('2026-01-01') })
+        await ctx.database.set('living_memory_entry', { id: { $in: [low.id, high.id] } }, { updatedAt: new Date('2026-01-02') })
+        await repository.replaceUserProfile(presetId, {
+            speakerKey, speakerLabel, content: '画像', sourceMemoryIds: [low.id]
         })
 
-        const snapshot = (await ui.read('livingmemory.profiles', {
-            presetId: 'preset-1'
-        })) as LivingMemoryProfilesSnapshot
-
+        const snapshot = await ui.read('livingmemory.profiles', { presetId }) as LivingMemoryProfilesSnapshot
         assert.equal(snapshot.total, 1)
         assert.equal(snapshot.profiles[0]?.speakerLabel, '小明')
-        assert.equal(snapshot.profiles[0]?.sourceMemoryCount, 1)
+        assert.equal(snapshot.profiles[0]?.linkedMemoryCount, 3)
         assert.equal(typeof snapshot.profiles[0]?.updatedAt, 'number')
-    })
-})
-
-it('expands only the profile’s surviving sources in saved order within its preset', async () => {
-    await withWebUI(async (ctx, repository, ui) => {
-        const older = await seed(ctx, repository, '旧约定', 'archived')
-        const newer = await repository.createMemory({ presetId: 'preset-1', conversationId: '' }, {
-            type: 'plan', content: '新计划', summary: '散步约定', sentiment: '期待', importance: 0.8, keywords: ['散步'], speakerKeys: ['alice']
-        }, [])
-        await seed(ctx, repository, '未被画像引用')
-        const other = await repository.createMemory({ presetId: 'other', conversationId: '' }, { type: 'fact', content: '其他预设' }, [])
-        await repository.replaceUserProfile('preset-1', {
-            speakerKey: 'alice', speakerLabel: 'Alice', content: '画像', sourceMemoryIds: [newer.id, other.id, 'gone', older.id]
-        })
-        const [profile] = await repository.listUserProfilesByPreset('preset-1')
-        const read = (presetId: string) => ui.read('livingmemory.profileMemories', { presetId, profileId: profile!.id })
-        const all = await ui.read('livingmemory.entries', { presetId: 'preset-1', status: 'all' }) as LivingMemoryEntriesSnapshot
-        assert.deepEqual(await read('preset-1'), [newer, older].map(row => all.entries.find(entry => entry.id === row.id)))
-        assert.deepEqual(await read('other'), [])
+        const entries = await ui.read('livingmemory.profileMemories', { presetId, speakerKey }) as LivingMemoryEntriesSnapshot['entries']
+        assert.deepEqual(entries.map(entry => entry.id), [high.id, low.id, older.id])
     })
 })
 

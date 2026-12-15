@@ -106,9 +106,12 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         }),
         get: async (query: UserProfileListQuery): Promise<LivingMemoryProfilesSnapshot> => {
             const result = await ui.admin.listUserProfiles(query)
+            const counts = await ui.repository.countActiveMemoriesBySpeaker(
+                query.presetId, result.items.map(profile => profile.speakerKey)
+            )
             return {
                 presetId: query.presetId,
-                profiles: result.items.map(toProfileView),
+                profiles: result.items.map(profile => toProfileView(profile, counts.get(profile.speakerKey) ?? 0)),
                 total: result.total,
                 page: result.page,
                 pageSize: result.pageSize
@@ -118,9 +121,9 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
     })
 
     ctx.chatluna_webui.state('livingmemory.profileMemories', {
-        params: Schema.object({ presetId: Schema.string().required(), profileId: Schema.string().required() }),
-        get: async ({ presetId, profileId }: { presetId: string; profileId: string }) => {
-            const entries = await ui.repository.listProfileMemories(presetId, profileId)
+        params: Schema.object({ presetId: Schema.string().required(), speakerKey: Schema.string().required() }),
+        get: async ({ presetId, speakerKey }: { presetId: string; speakerKey: string }) => {
+            const entries = await ui.repository.listProfileMemories(presetId, speakerKey)
             return entries.map(toEntryView)
         },
         refreshOn
@@ -393,13 +396,13 @@ const toPersonaView = (card: PresetPersonaCardInfo): LivingMemoryPersonaView => 
     updatedAt: card.updatedAt.getTime()
 })
 
-const toProfileView = (profile: UserProfileListItem): LivingMemoryProfileView => ({
+const toProfileView = (profile: UserProfileListItem, linkedMemoryCount: number): LivingMemoryProfileView => ({
     id: profile.id,
     speakerKey: profile.speakerKey,
     speakerLabel: profile.speakerLabel,
     speakerId: profile.speakerId,
     platform: profile.platform,
     content: profile.content,
-    sourceMemoryCount: profile.sourceMemoryIds.length,
+    linkedMemoryCount,
     updatedAt: profile.updatedAt.getTime()
 })

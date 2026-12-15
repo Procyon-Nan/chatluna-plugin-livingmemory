@@ -14,6 +14,7 @@ import type {
 import type { MemoryIndexSourceRecord } from '../../contracts/vector_index.ts'
 import { dreamEntryFields, type AttributedMemoryItem } from '../../contracts/workflows.ts'
 import {
+    DEFAULT_MEMORY_IMPORTANCE,
     normalizeMemoryImportance,
     normalizeMemoryKeywords,
     normalizeMemoryText,
@@ -152,6 +153,24 @@ export class LivingMemoryEntryRepository {
             { presetId, status: 'active' },
             dreamEntryFields
         )
+    }
+
+    async countActiveMemoriesBySpeaker(presetId: string, speakerKeys: string[]) {
+        const rows = await this.database.select('living_memory_entry_speaker', {
+            presetId, speakerKey: { $in: speakerKeys }
+        }).groupBy('speakerKey', { count: row => $.count(row.id) }).execute()
+        return new Map(rows.map(row => [row.speakerKey, row.count]))
+    }
+
+    async listProfileMemories(presetId: string, speakerKey: string) {
+        const ids = this.database.select('living_memory_entry_speaker', { presetId, speakerKey }).evaluate('memoryId')
+        const rows = await this.database.select('living_memory_entry', { presetId, status: 'active' })
+            .where(row => $.in(row.id, ids))
+            .orderBy('updatedAt', 'desc')
+            .orderBy(row => $.ifNull(row.importance, DEFAULT_MEMORY_IMPORTANCE), 'desc')
+            .orderBy('id', 'asc')
+            .execute(memoryEntryFields)
+        return rows.map(normalizeEntryRecord)
     }
 
     async listActiveMemorySpeakerLinks(
