@@ -162,15 +162,15 @@ export const extractionResultTool = {
 
 export const userProfileResultTool = {
     name: 'living_memory_user_profile_result',
-    description: '提交人物画像的更新或保留结果。',
+    description: '提交人物画像处理结果。',
     schema: Schema.object({
         action: Schema.union(['update', 'keep'])
             .required()
-            .description('update 表示生成或更新人物画像；keep 表示保留已有画像'),
+            .description('update 表示生成或更新人物画像；keep 表示暂不生成或保留已有画像'),
         content: optionalText(
             '完整的新人物画像正文，长度不超过 300 个字符；action 为 update 时必须填写，keep 时可省略'
         ),
-        reason: requiredText('更新或保留人物画像的简短原因')
+        reason: requiredText('人物画像处理决定的简短原因')
     })
 } satisfies LivingMemoryToolDoc
 

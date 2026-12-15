@@ -81,7 +81,6 @@ yarn build
 | --- | --- | --- | --- |
 | `enableUserProfileGeneration` | boolean | `true` | 提取后生成或更新画像 |
 | `enableDreamUserProfileGeneration` | boolean | `true` | Dream 后生成或更新画像 |
-| `userProfileMinMemoryCount` | number | `3` | 生成画像所需最少活跃记忆数 |
 | `userProfileMemoryLimit` | number | `30` | 送入模型的关联记忆上限 |
 
 ### 提取、自动整理与用户画像轨迹
@@ -99,7 +98,7 @@ Bot 分段回复时，每段都计入消息数，整轮回复交付完成后统�
 | 关 | 开 | 记忆提取 → 用户画像 |
 | 开 | 开 | 记忆提取 → 提取后整理 → 用户画像 |
 
-「用户画像」按用户展示关联记忆数、实际送给模型的记忆正文、模型判断理由及新增画像或更新差异。未达到门槛、画像已是最新、模型保留原画像和处理失败会分别标明。开启提取后整理时，画像任务在整理后读取记忆，范围包括整理组涉及的用户。独立执行的 Dream 使用 `enableDreamUserProfileGeneration` 控制画像更新。
+「用户画像更新」展示入选记忆、判断理由及画像差异。有活跃关联记忆即可交给模型判断。首次审阅时，模型可生成画像或暂不生成；已有画像时，可更新或保留。系统跳过时会注明原因。开启提取后整理时，仅检查新增记忆和实际变动前后涉及的用户。独立执行的 Dream 使用 `enableDreamUserProfileGeneration` 控制画像更新。
 
 ## 命令
 

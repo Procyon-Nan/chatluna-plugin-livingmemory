@@ -30,9 +30,7 @@ export const normalizeManualUserProfileContent = (content: string) => {
 
 type LivingMemoryUserProfileConfig = Pick<
     LivingMemoryConfig,
-    | 'userProfileMinMemoryCount'
-    | 'userProfileMemoryLimit'
-    | 'mainModel'
+    'userProfileMemoryLimit' | 'mainModel'
 >
 
 export interface UserProfileGenerationResult {
@@ -50,7 +48,7 @@ export interface UserProfileGroup {
 
 export type UserProfileOutcome =
     | { action: 'generated'; reason: string; content: string }
-    | { action: 'kept' | 'failed'; reason: string }
+    | { action: 'kept' | 'deferred' | 'failed'; reason: string }
 
 /** 送入画像的记忆优先级：重要度降序，同重要度取更新更晚者。 */
 const compareEntriesByProfilePriority = (
@@ -116,7 +114,6 @@ export class LivingMemoryUserProfileService {
         const keys = normalizeSpeakerKeys(speakerKeys ?? [...speakerByKey.keys()])
         const memoryGroups = await this.loadMemoryGroups(presetId, keys)
         const profileGroups: UserProfileGroup[] = []
-        const minimum = this.config.userProfileMinMemoryCount
         for (const speakerKey of keys) {
             const speaker = speakerByKey.get(speakerKey)
             const entries = memoryGroups.get(speakerKey) ?? []
@@ -124,8 +121,8 @@ export class LivingMemoryUserProfileService {
                 trace?.skip(speaker?.speakerLabel ?? speakerKey, entries.length, '缺少平台用户信息')
                 continue
             }
-            if (entries.length < minimum) {
-                trace?.skip(speaker.speakerLabel, entries.length, `未达到 ${minimum} 条记忆的门槛`)
+            if (entries.length === 0) {
+                trace?.skip(speaker.speakerLabel, entries.length, '没有关联的活跃记忆')
                 continue
             }
             profileGroups.push({
@@ -138,7 +135,7 @@ export class LivingMemoryUserProfileService {
         if (profileGroups.length === 0) {
             return {
                 generated: 0,
-                detail: `符合条件的用户：0 人，每人至少需要 ${minimum} 条关联记忆`
+                detail: '符合条件的用户：0 人'
             }
         }
 
@@ -182,7 +179,7 @@ export class LivingMemoryUserProfileService {
             (sum, group) => sum + group.entries.length,
             0
         )
-        const counts = { generated: 0, kept: 0, failed: 0 }
+        const counts = { generated: 0, kept: 0, deferred: 0, failed: 0 }
 
         for (const group of pendingGroups) {
             signal.throwIfAborted()
@@ -209,19 +206,15 @@ export class LivingMemoryUserProfileService {
                 `符合条件：${profileGroups.length} 人`,
                 `关联记忆：${matchedEntryCount} 条`,
                 `选用记忆：${selectedEntryCount} 条`,
-                `每人最低记忆数：${this.config.userProfileMinMemoryCount} 条`,
                 `已是最新：${profileGroups.length - pendingGroups.length} 人`,
+                `暂不生成：${counts.deferred} 人`,
                 `保持原样：${counts.kept} 人`,
                 `失败：${counts.failed} 人`
             ].join(' ')
         }
     }
 
-    /**
-     * 按用户收集活跃记忆。门槛只按实际读取到的活跃记忆数
-     * 判定：关联索引与记忆读取是两次查询，索引行可能指向期间已归档或已删除的
-     * 记忆，索引行数不能代表送入模型的记忆条数。
-     */
+    // 关联索引与记忆分两次读取，按当前活跃状态和用户关联分组。
     private async loadMemoryGroups(
         presetId: string,
         speakerKeys: string[]
@@ -300,9 +293,6 @@ export class LivingMemoryUserProfileService {
                     if (action === 'update' && content === undefined) {
                         return 'action 为 update 时必须提交 content，填写完整的新人物画像正文'
                     }
-                    if (action === 'keep' && group.existingProfile == null) {
-                        return '当前尚无人物画像，不能使用 keep，必须使用 update 生成画像'
-                    }
                 }
             })
         } catch (error) {
@@ -321,10 +311,9 @@ export class LivingMemoryUserProfileService {
         const decision = structuredResult.value
         const sourceMemoryIds = group.entries.map((entry) => entry.id)
         if (decision.action === 'keep') {
-            // validateResult 已拒绝无画像时的 keep。记下本次输入，同一组记忆
-            // 下次被 isProfileUpToDate 判为最新，不再重复询问模型。
+            if (!group.existingProfile) return { action: 'deferred', reason: decision.reason }
             await this.repository.markUserProfileReviewed(
-                group.existingProfile!.id,
+                group.existingProfile.id,
                 sourceMemoryIds
             )
             return { action: 'kept', reason: decision.reason }

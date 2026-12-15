@@ -48,7 +48,6 @@ export const DEFAULT_CONFIG: LivingMemoryServiceConfig = {
     enableDreamUserProfileGeneration: true,
     mainModel: '无',
     subModel: '无',
-    userProfileMinMemoryCount: 3,
     userProfileMemoryLimit: 30,
     embeddingModel: '无',
     rerankModel: '无',

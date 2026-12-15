@@ -97,7 +97,6 @@ export interface LivingMemoryConfig {
     enableDreamUserProfileGeneration: boolean
     mainModel: string
     subModel: string
-    userProfileMinMemoryCount: number
     userProfileMemoryLimit: number
     embeddingModel: string
     rerankModel: string

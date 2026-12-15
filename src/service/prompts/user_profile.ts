@@ -36,7 +36,7 @@ export const buildUserProfilePrompts = (
         ...formatXmlBlock('preset_context', input.presetPrompt.trim()),
         '',
         '<task>',
-        `你要根据输入消息中关于${escapedSpeakerLabel}的记忆和已有的人物画像，生成或更新${escapedSpeakerLabel}的人物画像。`,
+        `你要根据输入消息中关于${escapedSpeakerLabel}的记忆和已有的人物画像，判断是否需要生成或更新${escapedSpeakerLabel}的人物画像。`,
         '你只能使用输入消息中的事实作为依据，不可以捏造、歪曲事实。',
         '</task>',
         '',
@@ -51,8 +51,8 @@ export const buildUserProfilePrompts = (
         '',
         '<output_contract>',
         `你必须调用且只能调用 ${userProfileResultTool.name} 工具提交对人物画像的处理结果。`,
-        '需要生成或更新人物画像时，action 使用 update，content 必须提交完整的新人物画像进行覆盖；旧的人物画像已经存在且无需变更时，action 使用 keep 保留。',
-        '尚无人物画像时必须使用 update。',
+        '需要生成或更新人物画像时，action 使用 update，content 必须提交完整的新人物画像进行覆盖。',
+        '尚无画像且记忆不足以形成有依据的印象时，使用 keep 暂不生成。已有画像无需变更时，使用 keep 保留原画像。',
         '不要输出任何普通文本、Markdown 或代码块结果；判断理由写入 reason 字段。',
         '</output_contract>'
     ].join('\n')

@@ -120,13 +120,6 @@ export const Config: Schema<Config> = Schema.intersect([
             .label('Dream 后更新画像')
             .description('进行 Dream 记忆整理后，生成、更新相关用户画像。')
             .default(DEFAULT_CONFIG.enableDreamUserProfileGeneration),
-        userProfileMinMemoryCount: Schema.number()
-            .label('生成画像所需记忆数')
-            .min(1)
-            .max(30)
-            .step(1)
-            .description('生成或更新单个用户画像所需的最少关联活跃记忆条数。')
-            .default(DEFAULT_CONFIG.userProfileMinMemoryCount),
         userProfileMemoryLimit: Schema.number()
             .label('生成画像时的记忆条数上限')
             .min(5)

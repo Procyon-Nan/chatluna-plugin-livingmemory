@@ -40,7 +40,6 @@ const createHarness = (
         presets?: Record<string, { name: string }>
         speakerLabel?: string
         speakerAliases?: string[]
-        userProfileMinMemoryCount?: number
         memories?: MemoryEntryWithSource[]
         userProfileMemoryLimit?: number
         existingSourceMemoryIds?: string[]
@@ -104,7 +103,6 @@ const createHarness = (
         ctx,
         {
             mainModel: 'test-model',
-            userProfileMinMemoryCount: options.userProfileMinMemoryCount ?? 1,
             userProfileMemoryLimit: options.userProfileMemoryLimit ?? 20
         },
         repository,
@@ -167,14 +165,6 @@ it('matches Dream memories through a stable user identity old nickname', async (
     assert.equal(harness.savedProfiles[0].speakerLabel, '新昵称')
 })
 
-it('skips profile generation below the active memory threshold', async () => {
-    const harness = createHarness({ userProfileMinMemoryCount: 2 })
-    const { result } = await harness.run([createProfileCall('不应生成。')])
-
-    assert.equal(result.generated, 0)
-    assert.equal(harness.invocations.length, 0)
-})
-
 it('skips regeneration when the profile input is unchanged', async () => {
     const harness = createHarness({
         existingSourceMemoryIds: [memory.id],
@@ -235,16 +225,16 @@ it('preserves model inputs and the user when saving a profile fails', async () =
 })
 
 it('distinguishes skipped profiles, creation, model review and failed decisions', async () => {
-    const below = await createHarness({ userProfileMinMemoryCount: 2 }).automatic([])
-    assert.equal(below.status, 'skipped')
-    assert.match(below.summary, /系统跳过.*关联记忆 1 条 · 未达到 2 条记忆的门槛，未调用模型/su)
+    const empty = await createHarness({ memories: [] }).automatic([])
+    assert.equal(empty.status, 'skipped')
+    assert.match(empty.summary, /没有关联的活跃记忆，未调用模型/u)
     const current = await createHarness({ existingSourceMemoryIds: [memory.id], existingProfileUpdatedAt: new Date(+now + 1) }).automatic([])
     assert.match(current.summary, /系统跳过.*入选记忆自上次审阅后未变，未调用模型/su)
     assert.ok((await createHarness().automatic([createProfileCall()])).summary.includes('**新增画像**  \n\\+ ' + profileContent))
     const kept = await createHarness({ existingSourceMemoryIds: [] }).automatic([createKeepCall()])
     assert.match(kept.summary, /张三 · 模型保留原画像/u)
     assert.ok(kept.summary.includes(createKeepCall().reason))
-    const failed = await createHarness().automatic(Array(3).fill(createKeepCall()))
+    const failed = await createHarness().automatic(Array(3).fill({ action: 'update', reason: '缺少正文' }))
     assert.equal(failed.status, 'error')
     assert.match(failed.summary, /张三 · 失败/u)
 })
@@ -321,15 +311,13 @@ it('does not overwrite or mark a profile reviewed from a JSON text reply', async
     assert.equal(harness.reviewedProfiles.length, 0)
 })
 
-it('rejects keep without an existing profile and retries for an update', async () => {
+it('allows the model to defer the first profile without retrying or writing a placeholder', async () => {
     const harness = createHarness()
-    const { result } = await harness.run([
-        createKeepCall(),
-        createProfileCall(profileContent)
-    ])
-
-    assert.equal(result.generated, 1)
-    assert.equal(harness.invocations.length, 2)
-    assert.equal(harness.savedProfiles[0]?.content, profileContent)
+    const reason = '只有一条日常问候'
+    const { status, summary } = await harness.automatic([{ action: 'keep', reason }])
+    assert.equal(status, 'ok')
+    assert.match(summary, /张三 · 模型暂不生成.*只有一条日常问候/su)
+    assert.equal(harness.invocations.length, 1)
+    assert.equal(harness.savedProfiles.length, 0)
     assert.equal(harness.reviewedProfiles.length, 0)
 })

@@ -3,7 +3,7 @@ import { diffArrays } from 'diff'
 import type { UserProfileGroup, UserProfileOutcome } from '../user_profile.ts'
 import { formatTraceMemory, traceText, type TraceSpeakers } from './trace_memory.ts'
 
-const labels = { created: '生成画像', updated: '更新画像', kept: '模型保留原画像', skipped: '系统跳过', failed: '失败' }
+const labels = { created: '生成画像', updated: '更新画像', kept: '模型保留原画像', deferred: '模型暂不生成', skipped: '系统跳过', failed: '失败' }
 
 function profileDiff(before: string, after: string) {
     const sentences = (text: string) => text.split(/(?<=[。！？!?])|\r?\n/u)
@@ -15,7 +15,7 @@ function profileDiff(before: string, after: string) {
 
 export class UserProfileTrace {
     private readonly sections: string[] = []
-    private readonly counts = { created: 0, updated: 0, kept: 0, skipped: 0, failed: 0 }
+    private readonly counts = { created: 0, updated: 0, kept: 0, deferred: 0, skipped: 0, failed: 0 }
 
     constructor(private readonly run: PluginRun) {}
 
