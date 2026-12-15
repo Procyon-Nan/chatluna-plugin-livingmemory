@@ -227,7 +227,7 @@ it('persists the agentic snapshot', async () => {
     await waitFor(() => ends.length === 1, 'agentic recall snapshot update')
 
     assert.equal(snapshots.length, 1)
-    assert.deepEqual(ends, [{ status: 'ok', summary: '已更新快照（+ 新增，- 删除）\n- previous context\n+ remembered context' }])
+    assert.deepEqual(ends, [{ status: 'ok', summary: '**旧快照**  \nprevious context\n\n**新快照**  \nremembered context' }])
     const snapshot = createSnapshotItem('  remembered context  ')
     assert.equal(snapshots[0].query, JSON.stringify(snapshot.toolCallSummary))
     assert.deepEqual(snapshots[0].items, [snapshot])

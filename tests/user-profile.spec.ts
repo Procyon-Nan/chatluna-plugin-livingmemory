@@ -219,7 +219,7 @@ it('reviews all changes without a historical lookup or importance cutoff', async
     assert.equal(status, 'ok')
     assert.match(summary, /张三 · 更新画像.*本次新增或变动 2 条.*张三正在准备考试。/su)
     assert.ok(summary.includes('**关联用户**：张三'))
-    assert.ok(summary.includes('\\- 旧画像  \n\\+ ' + profileContent))
+    assert.ok(summary.includes('**旧画像**  \n旧画像\n\n**新画像**  \n' + profileContent))
     assert.match(h.invocations[0].prompt, /旧画像.*低优先级记忆/su)
     assert.doesNotMatch(h.invocations[0].prompt, /最重要/u)
 
@@ -242,7 +242,7 @@ it('distinguishes skipped profiles, creation, model review and failed decisions'
     assert.match(archived.summary, /没有关联用户的活跃记忆/u)
     const current = await createHarness({ existingSourceMemoryIds: [memory.id], existingProfileUpdatedAt: new Date(+now + 1) }).automatic([createKeepCall()])
     assert.match(current.summary, /模型保留原画像/u)
-    assert.ok((await createHarness().automatic([createProfileCall()])).summary.includes('**新增画像**  \n\\+ ' + profileContent))
+    assert.ok((await createHarness().automatic([createProfileCall()])).summary.includes('**新画像**  \n' + profileContent))
     const kept = await createHarness({ existingSourceMemoryIds: [] }).automatic([createKeepCall()])
     assert.match(kept.summary, /张三 · 模型保留原画像/u)
     assert.ok(kept.summary.includes(createKeepCall().reason))

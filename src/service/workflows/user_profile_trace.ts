@@ -1,17 +1,8 @@
 import type { PluginRun } from '@chatluna/conversations'
-import { diffArrays } from 'diff'
 import type { UserProfileGroup, UserProfileOutcome } from '../user_profile.ts'
-import { formatTraceMemory, traceText, type TraceSpeakers } from './trace_memory.ts'
+import { formatTraceChange, formatTraceMemory, traceText, type TraceSpeakers } from './trace_memory.ts'
 
 const labels = { created: '生成画像', updated: '更新画像', kept: '模型保留原画像', deferred: '模型暂不生成', skipped: '系统跳过', failed: '失败' }
-
-function profileDiff(before: string, after: string) {
-    const sentences = (text: string) => text.split(/(?<=[。！？!?])|\r?\n/u)
-    return diffArrays(sentences(before), sentences(after)).flatMap(change => {
-        const prefix = change.added ? '+ ' : change.removed ? '- ' : '  '
-        return change.value.map(sentence => prefix + sentence)
-    })
-}
 
 export class UserProfileTrace {
     private readonly sections: string[] = []
@@ -34,12 +25,7 @@ export class UserProfileTrace {
             ...group.entries.map(entry => formatTraceMemory(entry, speakers))
         ]
         if (outcome.action === 'generated') {
-            if (group.existingProfile) {
-                const diff = profileDiff(group.existingProfile.content, outcome.content)
-                lines.push('**画像差异**  \n' + traceText(diff.join('\n')))
-            } else {
-                lines.push('**新增画像**  \n' + traceText('+ ' + outcome.content))
-            }
+            lines.push(formatTraceChange('画像', group.existingProfile?.content, outcome.content))
         }
         this.sections.push(lines.join('\n\n'))
     }

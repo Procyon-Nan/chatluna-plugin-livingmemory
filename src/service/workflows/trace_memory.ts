@@ -12,6 +12,12 @@ export function traceText(text: string) {
         .replace(/\r?\n/g, '  \n')
 }
 
+export function formatTraceChange(label: '画像' | '快照', before: string | undefined, after: string) {
+    const current = `**新${label}**  \n${traceText(after || '无')}`
+    if (!before) return current
+    return `**旧${label}**  \n${traceText(before)}\n\n${current}`
+}
+
 export function formatTraceMemory(entry: TraceMemory, speakers: TraceSpeakers) {
     const names = entry.speakerKeys.map(key => speakers.get(key)?.speakerLabel ?? key)
     return [

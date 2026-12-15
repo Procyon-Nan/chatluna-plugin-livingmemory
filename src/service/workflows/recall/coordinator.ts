@@ -1,6 +1,6 @@
 import type { Logger } from 'cordis'
 import type { PluginRun } from '@chatluna/conversations'
-import { diffArrays } from 'diff'
+import { formatTraceChange } from '../trace_memory.ts'
 import { PresetTasks } from '../preset_tasks.ts'
 import { isCustomConversation, type RouteSettings } from '../../../routing.ts'
 import { isModelConfigured, toError } from '../../shared/utils.ts'
@@ -170,19 +170,9 @@ export class LivingMemoryRecallCoordinator {
         }
 
         const updatedText = renderSnapshotText([updatedSnapshot])
-        void trace.end({ status: 'ok', summary: snapshotDiff(snapshotLines, updatedText) })
+        void trace.end({
+            status: 'ok',
+            summary: formatTraceChange('快照', snapshotText, updatedText)
+        })
     }
-}
-
-function snapshotDiff(before: string[], text: string) {
-    const after = text ? text.split(/\r?\n/) : []
-    const changes = diffArrays(before, after)
-    if (!changes.some(change => change.added || change.removed)) return '已更新快照 · 内容未变化'
-    const lines = changes.flatMap(change => {
-        let prefix = '  '
-        if (change.added) prefix = '+ '
-        if (change.removed) prefix = '- '
-        return change.value.map(line => prefix + line)
-    })
-    return ['已更新快照（+ 新增，- 删除）', ...lines].join('\n')
 }
