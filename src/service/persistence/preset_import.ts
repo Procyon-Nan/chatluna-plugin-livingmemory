@@ -63,7 +63,7 @@ function validateImport(data: LivingMemoryPresetExport) {
     }
     for (const row of data.userProfiles) {
         if (!row || !validId(row.id) || !validId(row.speakerKey) || !validId(row.speakerLabel) || !dated(row) ||
-            typeof row.content !== 'string' || !strings(row.sourceMemoryIds)) throw new Error('导入文件包含格式错误的用户画像。')
+            typeof row.content !== 'string') throw new Error('导入文件包含格式错误的用户画像。')
     }
     for (const row of data.presetSpeakers) {
         if (!row || !validId(row.speakerKey) || !validId(row.speakerLabel) || !dated(row) ||
@@ -166,13 +166,12 @@ function buildPresetImportRows(
 ) {
     const resolveImportId = (kind: 'entry' | 'user-profile', id: string) =>
         targetPresetId === data.sourcePresetId ? id : createPresetImportId(kind, targetPresetId, id)
-    const resolveEntryImportId = (id: string) => resolveImportId('entry', id)
     const createEntryRow = (
         entry: LivingMemoryPresetExportEntry,
         speakerKeys: string[]
     ) => {
         return {
-            id: resolveEntryImportId(entry.id),
+            id: resolveImportId('entry', entry.id),
             presetId: targetPresetId,
             speakerKeys,
             type: entry.type,
@@ -220,7 +219,6 @@ function buildPresetImportRows(
         speakerKey: resolveKey(profile.speakerKey),
         speakerLabel: profile.speakerLabel,
         content: profile.content,
-        sourceMemoryIds: profile.sourceMemoryIds.map(resolveEntryImportId),
         createdAt: new Date(profile.createdAt),
         updatedAt: new Date(profile.updatedAt)
     }))

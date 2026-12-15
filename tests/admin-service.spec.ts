@@ -121,8 +121,7 @@ it('finds the profile of one platform user inside a preset', async () => {
         await repository.replaceUserProfile('preset-1', {
             speakerKey: createSpeakerKey('discord', 'alice'),
             speakerLabel: 'alice',
-            content: '资料内容',
-            sourceMemoryIds: []
+            content: '资料内容'
         })
 
         const admin = adminOf(repository)

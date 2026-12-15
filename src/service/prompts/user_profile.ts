@@ -15,7 +15,7 @@ export interface UserProfilePromptInput {
         entries: MemoryEntryWithSource[]
         incremental?: boolean
         matchedEntryCount: number
-        existingProfile?: UserProfileRecord
+        existingProfile?: UserProfileRecord | undefined
     }
 }
 

@@ -150,9 +150,7 @@ export class LivingMemoryAdminService {
     }
 
     regenerateUserProfile(presetId: string, speakerKey: string) {
-        return this.deps.userProfiles.regenerate(presetId, [speakerKey], {
-            force: true
-        })
+        return this.deps.userProfiles.regenerate(presetId, [speakerKey])
     }
 
     getPresetPersona(presetId: string): Promise<PresetPersonaCardInfo | undefined> {

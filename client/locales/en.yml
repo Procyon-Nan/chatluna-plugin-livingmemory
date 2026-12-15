@@ -11,7 +11,7 @@ transfer.confirmTitle: 'Import into “{target}”?'
 transfer.preview: 'Export from “{source}”: {entries} memories, {profiles} profiles and {speakers} speakers.'
 transfer.merge: Memories with matching IDs and profiles for the same speaker will be replaced. Other memories are kept.
 transfer.confirm: Confirm import
-transfer.invalid: Choose a JSON file exported by LivingMemory (format versions 1–6).
+transfer.invalid: Choose a JSON file exported by LivingMemory (format versions 1–7).
 transfer.imported: 'Imported into “{target}”: {entries} memories, {profiles} profiles and {speakers} speakers.'
 empty.noPreset: No preset data yet. Create your first memory or import a file.
 
@@ -101,7 +101,7 @@ profiles.search: Search by name or user ID
 common.clearSearch: Clear search
 profiles.noMatch: No matching users
 profiles.noMemories: This user has no linked active memories.
-profiles.hint: The profile is distilled from linked memories; once saved it is no longer overwritten automatically.
+profiles.hint: Automatic profile updates after extraction or Dream can still change a saved profile.
 profiles.linkedCount: '{count} linked active memories'
 profiles.regenerate: Regenerate
 profiles.delete: Delete

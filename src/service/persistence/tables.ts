@@ -124,10 +124,6 @@ export function defineLivingMemoryTables(ctx: Context) {
       speakerKey: 'string(255)',
       speakerLabel: 'string(255)',
       content: 'text',
-      sourceMemoryIds: {
-        type: 'json',
-        initial: []
-      },
       createdAt: 'timestamp',
       updatedAt: 'timestamp'
     },

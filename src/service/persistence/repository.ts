@@ -3,7 +3,7 @@ import type { Context } from 'cordis'
 import type {
     AgenticMemorySnapshotItem,
     LivingMemoryPresetExport,
-    LivingMemoryPresetExportV6,
+    LivingMemoryPresetExportV7,
     MemoryEntryRecord,
     MemoryMutationInput,
     MemoryScope,
@@ -304,16 +304,6 @@ export class LivingMemoryRepository
         return this.changed(this.userProfiles.updateUserProfileContent(profileId, content))
     }
 
-    markUserProfileReviewed(
-        profileId: string,
-        sourceMemoryIds: string[]
-    ): Promise<void> {
-        return this.changed(this.userProfiles.markUserProfileReviewed(
-            profileId,
-            sourceMemoryIds
-        ))
-    }
-
     deleteUserProfile(profileId: string): Promise<void> {
         return this.changed(this.userProfiles.deleteUserProfile(profileId))
     }
@@ -332,7 +322,7 @@ export class LivingMemoryRepository
 
     async exportPresetData(
         presetId: string
-    ): Promise<LivingMemoryPresetExportV6> {
+    ): Promise<LivingMemoryPresetExportV7> {
         const [entries, userProfiles, presetSpeakers] = await Promise.all([
             this.entries.listEntriesByPreset(presetId),
             this.userProfiles.listUserProfilesByPreset(presetId),
@@ -340,7 +330,7 @@ export class LivingMemoryRepository
         ])
 
         return {
-            version: 6,
+            version: 7,
             exportedAt: new Date().toISOString(),
             sourcePresetId: presetId,
             entries: entries.map((entry) => ({
@@ -363,7 +353,6 @@ export class LivingMemoryRepository
                 speakerKey: profile.speakerKey,
                 speakerLabel: profile.speakerLabel,
                 content: profile.content,
-                sourceMemoryIds: [...profile.sourceMemoryIds],
                 createdAt: profile.createdAt.toISOString(),
                 updatedAt: profile.updatedAt.toISOString()
             })),

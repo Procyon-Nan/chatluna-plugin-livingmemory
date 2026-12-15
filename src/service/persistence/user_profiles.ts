@@ -151,7 +151,6 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
                 speakerKey: profile.speakerKey,
                 speakerLabel: profile.speakerLabel,
                 content: profile.content,
-                sourceMemoryIds: profile.sourceMemoryIds,
                 updatedAt: now
             }
 
@@ -186,18 +185,6 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
             'living_memory_user_profile',
             { id: profileId },
             { content, updatedAt: new Date() }
-        )
-    }
-
-    /** 记下画像已按这组记忆审阅且无需改写：只刷新输入与时刻，正文不动。 */
-    async markUserProfileReviewed(
-        profileId: string,
-        sourceMemoryIds: string[]
-    ) {
-        await this.database.set(
-            'living_memory_user_profile',
-            { id: profileId },
-            { sourceMemoryIds, updatedAt: new Date() }
         )
     }
 

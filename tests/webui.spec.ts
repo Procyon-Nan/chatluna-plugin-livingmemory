@@ -257,7 +257,7 @@ it('lists all active memories for the profile user by update time then importanc
         await ctx.database.set('living_memory_entry', { id: older.id }, { updatedAt: new Date('2026-01-01') })
         await ctx.database.set('living_memory_entry', { id: { $in: [low.id, high.id] } }, { updatedAt: new Date('2026-01-02') })
         await repository.replaceUserProfile(presetId, {
-            speakerKey, speakerLabel, content: '画像', sourceMemoryIds: [low.id]
+            speakerKey, speakerLabel, content: '画像'
         })
 
         const snapshot = await ui.read('livingmemory.profiles', { presetId }) as LivingMemoryProfilesSnapshot
@@ -277,7 +277,7 @@ it('searches profile names and platform IDs within the selected preset before pa
             await repository.registerSpeakers(presetId, speakers)
             for (const { speakerKey, speakerLabel } of speakers) {
                 await repository.replaceUserProfile(presetId, {
-                    speakerKey, speakerLabel, content: speakerLabel, sourceMemoryIds: []
+                    speakerKey, speakerLabel, content: speakerLabel
                 })
             }
         }
@@ -350,8 +350,7 @@ it('overwrites a profile with the edited text', async () => {
         await repository.replaceUserProfile('preset-1', {
             speakerKey: speaker.speakerKey,
             speakerLabel: speaker.speakerLabel,
-            content: '旧内容',
-            sourceMemoryIds: []
+            content: '旧内容'
         })
         const [profile] = await repository.listUserProfilesByPreset('preset-1')
 

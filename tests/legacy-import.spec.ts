@@ -71,7 +71,6 @@ const v1Export = (sourcePresetId: string): LivingMemoryPresetExportV5 =>
                 speakerKey: 'speaker-a',
                 speakerLabel: '小明',
                 content: '喜欢美式咖啡',
-                sourceMemoryIds: ['memory-1'],
                 createdAt: '2026-10-03T00:00:00.000Z',
                 updatedAt: '2026-10-03T00:00:00.000Z'
             }
@@ -129,7 +128,9 @@ it('keeps archived entries out of the active speaker index', async () => {
 it('rewrites ids when the export comes from another preset', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const mutations = mutationsOf(repository as never)
-        await mutations.importPreset('preset-2', v1Export('preset-1'))
+        const file = v1Export('preset-1')
+        Object.assign(file.userProfiles[0], { sourceMemoryIds: ['memory-1'] })
+        await mutations.importPreset('preset-2', file)
 
         const entries = await repository.listEntriesByPreset('preset-2')
         assert.equal(entries.length, 2)
@@ -138,7 +139,8 @@ it('rewrites ids when the export comes from another preset', async () => {
             false
         )
         const [profile] = await repository.listUserProfilesByPreset('preset-2')
-        assert.equal(profile?.sourceMemoryIds.length, 1)
-        assert.ok(entries.some((entry) => entry.id === profile?.sourceMemoryIds[0]))
+        assert.equal(profile?.content, '喜欢美式咖啡')
+        const exported = await repository.exportPresetData('preset-2')
+        assert.equal('sourceMemoryIds' in exported.userProfiles[0], false)
     })
 })

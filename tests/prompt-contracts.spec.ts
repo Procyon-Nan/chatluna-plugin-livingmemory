@@ -226,7 +226,6 @@ it('escapes dynamic Dream and user profile inputs', () => {
         speakerKey: '张三<&',
         speakerLabel: '张三<&',
         content: unsafeText,
-        sourceMemoryIds: ['memory<&'],
         createdAt: memoryEntry.createdAt,
         updatedAt: memoryEntry.updatedAt
     }

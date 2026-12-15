@@ -138,7 +138,6 @@ export interface UserProfileRecord {
   speakerKey: string
   speakerLabel: string
   content: string
-  sourceMemoryIds: string[]
   createdAt: Date
   updatedAt: Date
 }
@@ -147,7 +146,6 @@ export interface UserProfileInput {
   speakerKey: string
   speakerLabel: string
   content: string
-  sourceMemoryIds: string[]
 }
 
 export interface PresetSpeakerRecord {
@@ -257,7 +255,6 @@ export interface LivingMemoryPresetExportUserProfile {
   speakerKey: string
   speakerLabel: string
   content: string
-  sourceMemoryIds: string[]
   createdAt: string
   updatedAt: string
 }
@@ -309,6 +306,11 @@ export interface LivingMemoryPresetExportV6 extends LivingMemoryPresetExportBase
   entries: LivingMemoryPresetExportEntryV3[]
 }
 
+export interface LivingMemoryPresetExportV7 extends LivingMemoryPresetExportBase {
+  version: 7
+  entries: LivingMemoryPresetExportEntryV3[]
+}
+
 export type LivingMemoryPresetExport =
   | LivingMemoryPresetExportV1
   | LivingMemoryPresetExportV2
@@ -316,6 +318,7 @@ export type LivingMemoryPresetExport =
   | LivingMemoryPresetExportV4
   | LivingMemoryPresetExportV5
   | LivingMemoryPresetExportV6
+  | LivingMemoryPresetExportV7
 
 /** 导入文件外层格式，浏览器预览和服务端导入共用。 */
 export function isPresetExportEnvelope(value: unknown): value is {
@@ -323,7 +326,7 @@ export function isPresetExportEnvelope(value: unknown): value is {
 } {
   if (!value || typeof value !== 'object') return false
   const data = value as Record<string, unknown>
-  return typeof data.version === 'number' && [1, 2, 3, 4, 5, 6].includes(data.version) &&
+  return typeof data.version === 'number' && [1, 2, 3, 4, 5, 6, 7].includes(data.version) &&
     typeof data.sourcePresetId === 'string' && data.sourcePresetId.trim().length > 0 &&
     Array.isArray(data.entries) && Array.isArray(data.userProfiles) && Array.isArray(data.presetSpeakers)
 }

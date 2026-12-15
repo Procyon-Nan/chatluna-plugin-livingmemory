@@ -25,8 +25,7 @@ const createPresetData = async (
     await repository.replaceUserProfile(presetId, {
         speakerKey: testSpeaker(presetId).speakerKey,
         speakerLabel: `${presetId} speaker`,
-        content: `${presetId} profile`,
-        sourceMemoryIds: []
+        content: `${presetId} profile`
     })
 }
 

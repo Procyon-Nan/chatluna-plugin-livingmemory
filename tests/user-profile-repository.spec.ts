@@ -9,12 +9,12 @@ it('reads one profile per speaker in request order and writes back to the same r
             const date = new Date(2026, 10, day)
             await ctx.database.create('living_memory_user_profile', {
                 id, presetId: 'p', speakerKey, speakerLabel: speakerKey, content: id,
-                sourceMemoryIds: [], createdAt: date, updatedAt: date
+                createdAt: date, updatedAt: date
             })
         }
         const read = () => repository.listUserProfilesBySpeakerKeys('p', ['bob', 'missing', 'alice', 'bob'])
         assert.deepEqual((await read()).map(profile => profile.id), ['b', 'a'])
-        await repository.replaceUserProfile('p', { speakerKey: 'alice', speakerLabel: 'Alice', content: '新版', sourceMemoryIds: [] })
+        await repository.replaceUserProfile('p', { speakerKey: 'alice', speakerLabel: 'Alice', content: '新版' })
         assert.deepEqual((await read()).map(profile => [profile.id, profile.content]), [['b', 'b'], ['a', '新版']])
     })
 })
@@ -24,7 +24,7 @@ it('records platform identities from extraction and preserves earlier nicknames 
         const identity = { platform: 'onebot', speakerId: '42', speakerKey: createSpeakerKey('onebot', '42') }
         await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '原昵称' }])
         await repository.replaceUserProfile('p', {
-            speakerKey: identity.speakerKey, speakerLabel: '原昵称', content: '人物画像', sourceMemoryIds: []
+            speakerKey: identity.speakerKey, speakerLabel: '原昵称', content: '人物画像'
         })
         await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '小林', speakerAliases: ['曾用名'] }])
         const [speaker] = await repository.listPresetSpeakers('p')
@@ -47,7 +47,7 @@ it('migrates confirmed keys together and isolates unconfirmed profiles across pl
                 speakerId: '42', platform, createdAt: new Date(), updatedAt: new Date()
             })
             await repo.replaceUserProfile(presetId, {
-                speakerKey: key, speakerLabel: 'Alice', content: key, sourceMemoryIds: []
+                speakerKey: key, speakerLabel: 'Alice', content: key
             })
         }
         const entry = await repo.createMemory({ presetId, conversationId: '' }, { type: 'fact', content: 'test' }, ['legacy', 'unknown'])
@@ -78,7 +78,7 @@ it('isolates a legacy key shared by complete and incomplete identities', async (
             })
         }
         await repo.replaceUserProfile(presetId, {
-            speakerKey: 'old', speakerLabel: 'Alice', content: '旧画像', sourceMemoryIds: []
+            speakerKey: 'old', speakerLabel: 'Alice', content: '旧画像'
         })
         await migrateSpeakerIdentities(ctx)
         assert.deepEqual(await repo.listUserProfilesByPreset(presetId), [])

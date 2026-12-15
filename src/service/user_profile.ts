@@ -12,6 +12,7 @@ import type {
     UserProfileRepository
 } from '../contracts/workflows.ts'
 import { resolvePresetAssistantLabel, type ExtractionRecorder } from './memory/helpers.ts'
+import { DEFAULT_MEMORY_IMPORTANCE } from './memory/entry_fields.ts'
 import { UserProfileTrace } from './workflows/user_profile_trace.ts'
 import { toError } from './shared/utils.ts'
 import { userProfileResultTool } from './prompts/memory_tools.ts'
@@ -34,7 +35,6 @@ type LivingMemoryUserProfileConfig = Pick<
 >
 
 interface ProfileOptions {
-    force?: boolean
     memoryIds?: string[] | undefined
     trace?: UserProfileTrace | undefined
 }
@@ -50,7 +50,7 @@ export interface UserProfileGroup {
     entries: MemoryEntryWithSource[]
     incremental: boolean
     matchedEntryCount: number
-    existingProfile?: UserProfileRecord
+    existingProfile: UserProfileRecord | undefined
 }
 
 export type UserProfileOutcome =
@@ -62,7 +62,7 @@ const compareEntriesByProfilePriority = (
     left: MemoryEntryWithSource,
     right: MemoryEntryWithSource
 ) =>
-    (right.importance ?? 0.5) - (left.importance ?? 0.5) ||
+    (right.importance ?? DEFAULT_MEMORY_IMPORTANCE) - (left.importance ?? DEFAULT_MEMORY_IMPORTANCE) ||
     +right.updatedAt - +left.updatedAt
 
 export class LivingMemoryUserProfileService {
@@ -107,7 +107,7 @@ export class LivingMemoryUserProfileService {
         presetId: string,
         speakerKeys: string[] | undefined,
         signal: AbortSignal,
-        { force, memoryIds, trace }: ProfileOptions
+        { memoryIds, trace }: ProfileOptions
     ): Promise<UserProfileGenerationResult> {
         const incremental = memoryIds !== undefined
         const changed = incremental ? await this.loadMemoryGroups(presetId, memoryIds) : undefined
@@ -118,12 +118,17 @@ export class LivingMemoryUserProfileService {
         const memoryGroups = changed ?? await this.loadHistory(
             presetId, speakerKeys ? normalizeSpeakerKeys(speakerKeys) : [...speakerByKey.keys()]
         )
+        if (!memoryGroups.size) return { generated: 0, detail: '符合条件的用户：0 人' }
+
+        const profiles = await this.repository.listUserProfilesBySpeakerKeys(presetId, [...memoryGroups.keys()])
+        const existing = new Map(profiles.map(profile => [profile.speakerKey, profile]))
         const profileGroups: UserProfileGroup[] = []
         for (const [speakerKey, entries] of memoryGroups) {
             const speaker = speakerByKey.get(speakerKey)!
             profileGroups.push({
                 speakerKey,
                 speakerLabel: speaker.speakerLabel,
+                existingProfile: existing.get(speakerKey),
                 matchedEntryCount: entries.length,
                 incremental,
                 entries: incremental
@@ -131,35 +136,7 @@ export class LivingMemoryUserProfileService {
                     : entries.sort(compareEntriesByProfilePriority).slice(0, this.config.userProfileMemoryLimit)
             })
         }
-        if (profileGroups.length === 0) {
-            return {
-                generated: 0,
-                detail: '符合条件的用户：0 人'
-            }
-        }
-
-        const existingProfiles =
-            await this.repository.listUserProfilesBySpeakerKeys(
-                presetId,
-                profileGroups.map((group) => group.speakerKey)
-            )
-        const existingProfileByKey = new Map(
-            existingProfiles.map(profile => [profile.speakerKey, profile])
-        )
-        const pendingGroups: UserProfileGroup[] = []
-        for (const group of profileGroups) {
-            const existing = existingProfileByKey.get(group.speakerKey)
-            if (existing) group.existingProfile = existing
-            if (incremental || force || !this.isProfileUpToDate(group)) pendingGroups.push(group)
-        }
-        if (pendingGroups.length === 0) {
-            return {
-                generated: 0,
-                detail: `画像已是最新：${profileGroups.length} 人`
-            }
-        }
-
-        pendingGroups.sort((left, right) =>
+        profileGroups.sort((left, right) =>
             right.matchedEntryCount - left.matchedEntryCount ||
             this.latestTimestamp(right.entries) - this.latestTimestamp(left.entries)
         )
@@ -173,13 +150,13 @@ export class LivingMemoryUserProfileService {
             (sum, group) => sum + group.matchedEntryCount,
             0
         )
-        const selectedEntryCount = pendingGroups.reduce(
+        const selectedEntryCount = profileGroups.reduce(
             (sum, group) => sum + group.entries.length,
             0
         )
         const counts = { generated: 0, kept: 0, deferred: 0, failed: 0 }
 
-        for (const group of pendingGroups) {
+        for (const group of profileGroups) {
             signal.throwIfAborted()
             let outcome: UserProfileOutcome
             try {
@@ -204,7 +181,6 @@ export class LivingMemoryUserProfileService {
                 `符合条件：${profileGroups.length} 人`,
                 `关联记忆：${matchedEntryCount} 条`,
                 `选用记忆：${selectedEntryCount} 条`,
-                `已是最新：${profileGroups.length - pendingGroups.length} 人`,
                 `暂不生成：${counts.deferred} 人`,
                 `保持原样：${counts.kept} 人`,
                 `失败：${counts.failed} 人`
@@ -235,21 +211,6 @@ export class LivingMemoryUserProfileService {
 
     private latestTimestamp(entries: MemoryEntryWithSource[]) {
         return Math.max(...entries.map((entry) => +entry.updatedAt))
-    }
-
-    /** 按上次审阅的记忆集合与更新时间跳过相同输入；WebUI 重新生成直接略过此判断。 */
-    private isProfileUpToDate(group: UserProfileGroup) {
-        const existingProfile = group.existingProfile
-        if (existingProfile == null) {
-            return false
-        }
-
-        const sourceMemoryIds = new Set(existingProfile.sourceMemoryIds)
-        return (
-            sourceMemoryIds.size === group.entries.length &&
-            group.entries.every((entry) => sourceMemoryIds.has(entry.id)) &&
-            +existingProfile.updatedAt > this.latestTimestamp(group.entries)
-        )
     }
 
     private async generateProfileForGroup(
@@ -292,22 +253,15 @@ export class LivingMemoryUserProfileService {
 
         signal.throwIfAborted()
         const decision = structuredResult.value
-        const sourceMemoryIds = group.entries.map((entry) => entry.id)
         if (decision.action === 'keep') {
-            if (!group.existingProfile) return { action: 'deferred', reason: decision.reason }
-            await this.repository.markUserProfileReviewed(
-                group.existingProfile.id,
-                sourceMemoryIds
-            )
-            return { action: 'kept', reason: decision.reason }
+            return { action: group.existingProfile ? 'kept' : 'deferred', reason: decision.reason }
         }
 
         const content = decision.content!.replace(/\s+/gu, ' ')
         await this.repository.replaceUserProfile(presetId, {
             speakerKey: group.speakerKey,
             speakerLabel: group.speakerLabel,
-            content,
-            sourceMemoryIds
+            content
         })
         return { action: 'generated', reason: decision.reason, content }
     }
