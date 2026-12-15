@@ -2,15 +2,17 @@
 import type { DreamRunResult } from './types.ts'
 import type { DreamMemoryEntryRecord } from '../../../contracts/workflows.ts'
 import type { PresetSpeakerRecord } from '../../../contracts/memory.ts'
-import { formatTraceMemory, type TraceMemory, type TraceSpeakers } from '../trace_memory.ts'
+import { ModelTrace, formatTraceMemory, type TraceMemory, type TraceSpeakers } from '../trace_memory.ts'
 
 /** 复用组内已排版的条目，连续修改时以上一次写入结果为准。 */
-export class PostExtractionTrace {
+export class PostExtractionTrace extends ModelTrace {
     private readonly seeds = new Map<string, DreamMemoryEntryRecord>()
     private readonly formatted = new Map<string, string>()
     private readonly groups: { seedId: string; input: string; results: string[] }[] = []
 
-    constructor(readonly run: PluginRun, private speakers: TraceSpeakers = new Map()) {}
+    constructor(run: PluginRun, private speakers: TraceSpeakers = new Map()) {
+        super(run)
+    }
 
     setSeeds(entries: readonly DreamMemoryEntryRecord[]) {
         for (const entry of entries) this.seeds.set(entry.id, entry)
@@ -76,9 +78,9 @@ export class PostExtractionTrace {
         }
         const summary = sections.join('\n\n')
         if (result.status === 'completed') {
-            void this.run.end({ status: 'ok', summary })
+            void this.end({ status: 'ok', summary })
         } else {
-            void this.run.end({ status: 'error', summary, error: result.error?.split('\n')[0] ?? `未处理 ${result.unprocessedMemoryIds.length} 条记忆` })
+            void this.end({ status: 'error', summary, error: result.error?.split('\n')[0] ?? `未处理 ${result.unprocessedMemoryIds.length} 条记忆` })
         }
     }
 }

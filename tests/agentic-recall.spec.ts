@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { ModelTrace } from '../src/service/workflows/trace_memory.ts'
 import type { PluginRun, PluginRunCall, PluginRunResult } from '@chatluna/conversations'
 import type { Context } from 'cordis'
 import type { ChatOptions as ChatInvocation, ChatResult } from '@chatluna/ai-runtime/ops'
@@ -146,7 +147,7 @@ const createHarness = (options: HarnessOptions) => {
                 [],
                 async (item) => {
                     saved.push(item.finalText)
-                }, new AbortController().signal, trace
+                }, new AbortController().signal, new ModelTrace(trace)
             )
     }
 }
@@ -172,6 +173,7 @@ it('traces corrected calls with the exact results returned to the recall model',
         async result(id, result) { results.set(id, result) },
         async end() {}
     })
+    assert.ok(harness.invocations.every(request => request.beforeDispatch))
     assert.equal(calls.length, 3)
     assert.deepEqual(calls[1].input, { searchTexts: ['记忆'] })
     const messages = toolMessages(harness.invocations[2])

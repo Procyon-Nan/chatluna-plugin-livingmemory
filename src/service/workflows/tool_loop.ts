@@ -1,4 +1,4 @@
-import type { PluginRun } from '@chatluna/conversations'
+import type { ModelTrace } from './trace_memory.ts'
 import { ModelError, type ChatSpecMessage } from '@chatluna/ai'
 import type { ChatResult } from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
@@ -18,10 +18,10 @@ export type LivingMemoryToolLoopOptions = {
     system: string
     tools: readonly LivingMemoryLoopTool[]
 } & (
-    | { stage: 'recall'; input: string; trace: PluginRun; signal: AbortSignal }
+    | { stage: 'recall'; input: string; trace: ModelTrace; signal: AbortSignal }
     | {
         stage: 'dream'
-        trace: PluginRun | undefined
+        trace: ModelTrace | undefined
         history: LivingMemoryChatHistory
         signal?: AbortSignal
         prepareMessages(): Promise<readonly ChatSpecMessage[]>
@@ -89,7 +89,7 @@ export class LivingMemoryToolLoop {
             return []
         }
         if (this.options.stage === 'recall' && fold.toolCalls.length > 1) {
-            const { trace } = this.options
+            const trace = this.options.trace.run
             for (const [index, call] of fold.toolCalls.entries()) {
                 const id = `${step}:${index}`
                 void trace.call({ id, name: call.toolName, input: call.input })
@@ -129,7 +129,7 @@ export class LivingMemoryToolLoop {
 
     private async runTool(call: ChatToolCallBlock) {
         const tool = this.toolsByName.get(call.toolName)
-        const { trace } = this.options
+        const trace = this.options.trace?.run
         if (!trace) return runLivingMemoryToolCall(tool, call)
         const id = String(++this.callNumber)
         void trace.call({ id, name: call.toolName, input: call.input })
@@ -147,6 +147,7 @@ export class LivingMemoryToolLoop {
         const { ctx, model, system } = this.options
         const fold = await ctx.chatluna.chat({
             model,
+            ...this.options.trace?.dispatch,
             system,
             messages: [...messages],
             toolSpecs: this.specs,

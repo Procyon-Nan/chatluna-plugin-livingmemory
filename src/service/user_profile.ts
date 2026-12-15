@@ -162,7 +162,7 @@ export class LivingMemoryUserProfileService {
             try {
                 outcome = await this.generateProfileForGroup(
                     presetId, group, assistantLabel, presetPrompt,
-                    signal
+                    signal, trace
                 )
             } catch (error) {
                 signal.throwIfAborted()
@@ -218,7 +218,8 @@ export class LivingMemoryUserProfileService {
         group: UserProfileGroup,
         assistantLabel: string,
         presetPrompt: string,
-        signal: AbortSignal
+        signal: AbortSignal,
+        trace?: UserProfileTrace
     ): Promise<UserProfileOutcome> {
         const prompts = buildUserProfilePrompts({
             assistantLabel,
@@ -230,6 +231,7 @@ export class LivingMemoryUserProfileService {
             structuredResult = await invokeStructuredOutput({
                 ctx: this.ctx,
                 model: this.config.mainModel,
+                trace,
                 tool: userProfileResultTool,
                 ...prompts,
                 signal,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { ModelId, ProviderId } from '@chatluna/symbol'
 import { createResultToolChat, logger } from './workflow-test-utils.ts'
 import type { Context } from 'cordis'
 import type {
@@ -89,7 +90,15 @@ const createHarness = (
         logger,
         ai: { chat: () => ({ bind: async () => ({}) }) },
         presets: { get: (id: string) => options.presets?.[id] },
-        chatluna: { chat }
+        chatluna: {
+            async chat(request: Parameters<typeof chat>[0]) {
+                const model = invocations.length < 2 ? 'primary' : 'fallback'
+                await request.beforeDispatch?.({ messages: request.messages }, {
+                    provider: ProviderId('test'), model: ModelId(model)
+                }, { degradations: [] })
+                return chat(request)
+            }
+        }
     } as unknown as Context
     const service = new LivingMemoryUserProfileService(
         ctx,
@@ -218,13 +227,16 @@ it('preserves model inputs and the user when saving a profile fails', async () =
 it('distinguishes skipped profiles, creation, model review and failed decisions', async () => {
     const archived = await createHarness({ memories: [{ ...memory, status: 'archived' }] }).automatic([])
     assert.equal(archived.status, 'skipped')
+    assert.ok(!archived.summary.startsWith('**模型**'))
     assert.match(archived.summary, /没有关联用户的活跃记忆/u)
     assert.ok((await createHarness().automatic([createProfileCall()])).summary.includes('**新画像**  \n' + profileContent))
     const kept = await createHarness({ existing: true }).automatic([createKeepCall()])
+    assert.ok(kept.summary.startsWith('**模型**：test:primary\n\n'))
     assert.match(kept.summary, /张三 · 模型保留原画像/u)
     assert.ok(kept.summary.includes(createKeepCall().reason))
     const failed = await createHarness().automatic(Array(3).fill({ action: 'update', reason: '缺少正文' }))
     assert.equal(failed.status, 'error')
+    assert.ok(failed.summary.startsWith('**模型**：test:primary、test:fallback\n\n'))
     assert.match(failed.summary, /张三 · 失败/u)
 })
 

@@ -1,3 +1,5 @@
+import type { ChatOptions } from '@chatluna/ai-runtime/ops'
+import type { PluginRun, PluginRunEnd } from '@chatluna/conversations'
 import type { MemoryEntryRecord } from '../../contracts/memory.ts'
 
 const categories = { identity: '身份', preference: '偏好', fact: '事实', plan: '计划', context: '背景', other: '其他' }
@@ -10,6 +12,23 @@ export function traceText(text: string) {
         .replace(/[\\*_`[\]~]/g, '\\$&')
         .replace(/^([+-]) /gm, '\\$1 ')
         .replace(/\r?\n/g, '  \n')
+}
+
+export class ModelTrace {
+    private readonly models = new Set<string>()
+    readonly dispatch: Pick<ChatOptions, 'beforeDispatch'> = {
+        beforeDispatch: (_, { provider, model }) => {
+            this.models.add(provider + ':' + model)
+        }
+    }
+
+    constructor(readonly run: PluginRun) {}
+
+    end(event: PluginRunEnd & { summary: string }) {
+        if (!this.models.size) return this.run.end(event)
+        const header = '**模型**：' + [...this.models].map(traceText).join('、')
+        return this.run.end({ ...event, summary: header + '\n\n' + event.summary })
+    }
 }
 
 export function formatTraceChange(label: '画像' | '快照', before: string | undefined, after: string) {

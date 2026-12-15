@@ -1,4 +1,4 @@
-import type { PluginRun } from '@chatluna/conversations'
+import type { ModelTrace } from '../trace_memory.ts'
 import type { RouteSettings } from '../../../routing.ts'
 import type { Context } from 'cordis'
 import type {
@@ -217,7 +217,7 @@ export class LivingMemoryAgenticRecallExecutor {
         snapshotLines: readonly string[],
         saveSnapshot: (item: AgenticMemorySnapshotItem) => Promise<void>,
         signal: AbortSignal,
-        trace: PluginRun
+        trace: ModelTrace
     ): Promise<AgenticMemorySnapshotItem | null> {
         signal.throwIfAborted()
         const prompt = buildSnapshotRecallPrompts({

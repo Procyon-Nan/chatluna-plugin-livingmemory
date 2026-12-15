@@ -71,7 +71,7 @@ export class LivingMemoryDreamCoordinator {
             summary: this.queue.has(presetId) ? '已加入当前预设的整理队列' : '已提交 ' + memoryIds.length + ' 条新记忆'
         }), speakers)
         void this.enqueue(presetId, signal => {
-            if (signal.aborted) return trace.run.end({ status: 'skipped', summary: '整理已取消' })
+            if (signal.aborted) return trace.end({ status: 'skipped', summary: '整理已取消' })
             return this.runJob(presetId, { mode: 'post-extraction', memoryIds, trace, record }, signal)
         })
     }
@@ -117,7 +117,7 @@ export class LivingMemoryDreamCoordinator {
             this.logger[outcome.level]([outcome.event, ...lines].join('\n'))
         } catch (error) {
             if (input.mode === 'post-extraction') {
-                void input.trace.run.end(signal.aborted
+                void input.trace.end(signal.aborted
                     ? { status: 'skipped', summary: '整理已取消' }
                     : { status: 'error', summary: '整理失败', error: toError(error).message })
             }

@@ -1,6 +1,6 @@
 import type { Logger } from 'cordis'
 import type { PluginRun } from '@chatluna/conversations'
-import { formatTraceChange } from '../trace_memory.ts'
+import { formatTraceChange, ModelTrace } from '../trace_memory.ts'
 import { PresetTasks } from '../preset_tasks.ts'
 import { isCustomConversation, type RouteSettings } from '../../../routing.ts'
 import { isModelConfigured, toError } from '../../shared/utils.ts'
@@ -83,7 +83,7 @@ export class LivingMemoryRecallCoordinator {
 
         const recallScope = sourceId ? { ...scope, conversationId: sourceId } : scope
         const input = renderLivingMemoryTranscript(chatHistory)
-        const trace = record('记忆召回')
+        const trace = new ModelTrace(record('记忆召回'))
         window.anchor = currentPosition
         const snapshotScope = snapshotScopeOf(scope, settings)
         const controller = new AbortController()
@@ -139,7 +139,7 @@ export class LivingMemoryRecallCoordinator {
         snapshotScope: SnapshotScope,
         input: string,
         signal: AbortSignal,
-        trace: PluginRun
+        trace: ModelTrace
     ) {
         signal.throwIfAborted()
         const snapshot =

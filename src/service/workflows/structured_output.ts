@@ -6,6 +6,7 @@ import { ModelError, type ChatSpecMessage, type ChatToolCallBlock } from '@chatl
 import type { ChatResult } from '@chatluna/ai-runtime/ops'
 import type {} from '@chatluna/core'
 import type { LivingMemoryToolDoc } from '../prompts/memory_tools.ts'
+import type { ModelTrace } from './trace_memory.ts'
 import { textBlocks } from './tool_call.ts'
 
 const structuredOutputMaxModelCalls = 3
@@ -16,6 +17,7 @@ interface StructuredOutputOptions<T> {
     systemPrompt: string
     inputPrompt: string
     model?: string
+    trace?: ModelTrace | undefined
     signal?: AbortSignal
     /** 上下文级校验：返回字符串表示拒绝原因，返回 undefined 表示接受。 */
     validateResult?: (value: T) => string | undefined
@@ -59,6 +61,7 @@ export async function invokeStructuredOutput<T>(
     for (let attempt = 1; ; attempt++) {
         signal?.throwIfAborted()
         const run = options.ctx.chatluna.chat({
+            ...options.trace?.dispatch,
             system: options.systemPrompt, messages, toolSpecs, toolChoice: 'required',
             ...(options.model === undefined ? {} : { model: options.model })
         })

@@ -1,9 +1,8 @@
 import type { Logger } from 'cordis'
-import type { PluginRun } from '@chatluna/conversations'
 import type { MemoryEntryRecord } from '../../../contracts/memory.ts'
 import { toError } from '../../shared/utils.ts'
 import { planExtractionChunks } from './chunks.ts'
-import { formatTraceMemory, traceText, type TraceSpeakers } from '../trace_memory.ts'
+import { ModelTrace, formatTraceMemory, traceText, type TraceSpeakers } from '../trace_memory.ts'
 import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryExtractor } from './extractor.ts'
 import type { LivingMemoryMessageFormatter } from '../../transcript/message_formatter.ts'
@@ -225,7 +224,7 @@ export class LivingMemoryExtractionCoordinator {
         const messages = toHistoryTranscriptMessages(batch.scope, chunk)
         state.lastReported = batch.options
         const title = state.failStreak ? '记忆提取 · 重试 ' + state.failStreak : '记忆提取'
-        const trace = batch.options.trigger.record({ title })
+        const trace = new ModelTrace(batch.options.trigger.record({ title }))
         let saved: SavedExtraction | undefined
         try {
             if (messages.length > 0) {
@@ -298,7 +297,7 @@ export class LivingMemoryExtractionCoordinator {
         header: string,
         options: QueueExtractionOptions,
         signal: AbortSignal,
-        trace: PluginRun
+        trace: ModelTrace
     ): Promise<SavedExtraction | false | undefined> {
         const payload = this.formatter.toExtractionPayload(messages)
         const input = `${header}\n\n${payload.input}`
@@ -312,7 +311,8 @@ export class LivingMemoryExtractionCoordinator {
                 presetId: scope.presetId,
                 presetLabel: scope.presetLabel,
                 presetPrompt,
-                speakers: payload.speakers
+                speakers: payload.speakers,
+                trace
             },
             signal
         )

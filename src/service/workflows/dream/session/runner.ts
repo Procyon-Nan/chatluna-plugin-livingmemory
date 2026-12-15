@@ -61,7 +61,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         system: systemPrompt,
         tools,
         stage: 'dream',
-        trace: state.trace?.run,
+        trace: state.trace,
         history,
         prepareMessages: () => history.prepareMessages(maxTokenLimit, signal),
         onModelCall: fold => history.recordUsage(fold.usage),

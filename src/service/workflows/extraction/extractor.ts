@@ -8,6 +8,7 @@ import { isModelConfigured } from '../../shared/utils.ts'
 import { extractionResultTool } from '../../prompts/memory_tools.ts'
 import { buildExtractionPrompts } from '../../prompts/extraction.ts'
 import { normalizeMemoryKeywords } from '../../memory/entry_fields.ts'
+import type { ModelTrace } from '../trace_memory.ts'
 import { invokeStructuredOutput } from '../structured_output.ts'
 import { resolveScopeAssistantLabel } from '../../memory/helpers.ts'
 import { resolveSpeakerKeysByLabels } from '../../memory/speaker_identity.ts'
@@ -25,6 +26,7 @@ export interface LivingMemoryExtractionResult {
 }
 
 export interface LivingMemoryExtractionContext {
+    trace?: ModelTrace
     presetId: string
     presetLabel?: string | undefined
     presetPrompt: string
@@ -65,6 +67,7 @@ export class LivingMemoryExtractor {
         const result = await invokeStructuredOutput({
             ctx: this.ctx,
             model: this.mainModel,
+            trace: context.trace,
             tool: extractionResultTool,
             ...buildExtractionPrompts({
                 chatHistory: input,
