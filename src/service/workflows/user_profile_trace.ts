@@ -3,7 +3,7 @@ import { diffArrays } from 'diff'
 import type { UserProfileGroup, UserProfileOutcome } from '../user_profile.ts'
 import { formatTraceMemory, traceText, type TraceSpeakers } from './trace_memory.ts'
 
-const labels = { created: '生成画像', updated: '更新画像', kept: '保留画像', skipped: '跳过', failed: '失败' }
+const labels = { created: '生成画像', updated: '更新画像', kept: '模型保留原画像', skipped: '系统跳过', failed: '失败' }
 
 function profileDiff(before: string, after: string) {
     const sentences = (text: string) => text.split(/(?<=[。！？!?])|\r?\n/u)
@@ -21,7 +21,7 @@ export class UserProfileTrace {
 
     skip(label: string, count: number, reason: string) {
         this.counts.skipped++
-        this.sections.push(`**${traceText(label)} · ${reason}**  \n关联记忆 ${count} 条 · 本次使用 0 条`)
+        this.sections.push(`**${traceText(label)} · 系统跳过**  \n关联记忆 ${count} 条 · ${reason}，未调用模型`)
     }
 
     result(group: UserProfileGroup, outcome: UserProfileOutcome, speakers: TraceSpeakers) {
@@ -30,8 +30,8 @@ export class UserProfileTrace {
         this.counts[action]++
         const lines = [
             `**${traceText(group.speakerLabel)} · ${labels[action]}**  \n关联记忆 ${group.matchedEntryCount} 条 · 本次使用 ${group.entries.length} 条`,
-            ...group.entries.map(entry => formatTraceMemory(entry, speakers)),
-            '**原因**：' + traceText(outcome.reason)
+            '**原因**：' + traceText(outcome.reason),
+            ...group.entries.map(entry => formatTraceMemory(entry, speakers))
         ]
         if (outcome.action === 'generated') {
             if (group.existingProfile) {

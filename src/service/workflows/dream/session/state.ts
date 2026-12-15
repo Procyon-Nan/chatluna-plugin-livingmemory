@@ -97,6 +97,11 @@ export function recordDreamOperation(
     for (const id of ids) {
         state.processedMemoryIds.add(id)
     }
+    if (operation !== 'kept' && state.involvedSpeakerKeys) {
+        for (const entry of state.currentBatch!.entries) {
+            if (ids.includes(entry.id)) recordDreamSpeakers(state, entry.speakerKeys)
+        }
+    }
     if (operation === 'merged' || operation === 'split') {
         state.stats[operation]++
         state.stats.archived += ids.length

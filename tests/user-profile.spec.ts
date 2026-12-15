@@ -118,7 +118,7 @@ const createHarness = (
         automatic: (responses: unknown[]) => new Promise<{ status: string; summary: string }>(resolve => {
             pending = [...responses]
             service.queueGeneration('preset-1', ['张三'], ({ title }) => {
-                assert.equal(title, '用户画像')
+                assert.equal(title, '用户画像更新')
                 return {
                     async call() {}, async result() {},
                     async end(event) { resolve({ status: event.status, summary: event.summary! }) }
@@ -231,17 +231,18 @@ it('preserves model inputs and the user when saving a profile fails', async () =
     h.repository.replaceUserProfile = async () => { throw new Error('write failed') }
     const { status, summary } = await h.automatic([createProfileCall()])
     assert.equal(status, 'error')
-    assert.match(summary, /张三 · 失败.*张三正在准备考试。.*write failed/su)
+    assert.match(summary, /张三 · 失败.*write failed.*张三正在准备考试。/su)
 })
 
 it('distinguishes skipped profiles, creation, model review and failed decisions', async () => {
     const below = await createHarness({ userProfileMinMemoryCount: 2 }).automatic([])
     assert.equal(below.status, 'skipped')
-    assert.match(below.summary, /未达到 2 条记忆的门槛.*关联记忆 1 条 · 本次使用 0 条/su)
+    assert.match(below.summary, /系统跳过.*关联记忆 1 条 · 未达到 2 条记忆的门槛，未调用模型/su)
     const current = await createHarness({ existingSourceMemoryIds: [memory.id], existingProfileUpdatedAt: new Date(+now + 1) }).automatic([])
-    assert.match(current.summary, /画像已是最新/u)
+    assert.match(current.summary, /系统跳过.*入选记忆自上次审阅后未变，未调用模型/su)
     assert.ok((await createHarness().automatic([createProfileCall()])).summary.includes('**新增画像**  \n\\+ ' + profileContent))
     const kept = await createHarness({ existingSourceMemoryIds: [] }).automatic([createKeepCall()])
+    assert.match(kept.summary, /张三 · 模型保留原画像/u)
     assert.ok(kept.summary.includes(createKeepCall().reason))
     const failed = await createHarness().automatic(Array(3).fill(createKeepCall()))
     assert.equal(failed.status, 'error')

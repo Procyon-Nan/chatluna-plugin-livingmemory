@@ -90,7 +90,7 @@ export class LivingMemoryUserProfileService {
 
     queueGeneration(presetId: string, speakerKeys?: string[], record?: ExtractionRecorder) {
         if (this.tasks.blocked(presetId)) return
-        const trace = record && new UserProfileTrace(record({ title: '用户画像' }))
+        const trace = record && new UserProfileTrace(record({ title: '用户画像更新' }))
         void this.regenerate(presetId, speakerKeys, { trace }).then(() => {
             void trace?.finish()
         }, error => {
@@ -155,7 +155,7 @@ export class LivingMemoryUserProfileService {
             const existing = existingProfileByKey.get(group.speakerKey)
             if (existing) group.existingProfile = existing
             if (force || !this.isProfileUpToDate(group)) pendingGroups.push(group)
-            else trace?.skip(group.speakerLabel, group.matchedEntryCount, '画像已是最新')
+            else trace?.skip(group.speakerLabel, group.matchedEntryCount, '入选记忆自上次审阅后未变')
         }
         if (pendingGroups.length === 0) {
             return {

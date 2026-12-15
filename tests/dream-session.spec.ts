@@ -147,7 +147,11 @@ const createRun = (options: {
                 presetId: 'preset',
                 assistantLabel: '角色',
                 presetPrompt: '人设',
-                speakers: [],
+                speakers: ['a', 'b'].map(id => ({
+                    id, presetId: 'preset', speakerKey: id, speakerLabel: id,
+                    speakerAliases: [], speakerId: id, platform: 'test',
+                    createdAt: new Date(), updatedAt: new Date()
+                })),
                 state,
                 tools,
                 ...overrides
@@ -488,6 +492,21 @@ it('rejects oversized input instead of letting the host drop current batch messa
         history.prepareMessages(budget - 1),
         /输入超过模型可用预算/u
     )
+})
+
+it('includes seed and changed memory speakers but excludes checked-only speakers', async () => {
+    const run = createRun({
+        mode: 'post-extraction',
+        batches: [['a', 'b']],
+        respond: () => callFold(
+            toolCall('living_memory_update_memory', { memoryId: 'a' }, 'update'),
+            check(['b'], 'check')
+        )
+    })
+    run.state.involvedSpeakerKeys = new Set(['seed'])
+    for (const entry of run.state.batches[0].entries) entry.speakerKeys = [entry.id]
+    await run.run()
+    assert.deepEqual(run.state.involvedSpeakerKeys, new Set(['seed', 'a']))
 })
 
 it('limits the post-extraction prompt to the current group and reports partial coverage', async () => {

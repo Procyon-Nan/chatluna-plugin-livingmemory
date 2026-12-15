@@ -17,7 +17,6 @@ import {
     advanceDreamBatch,
     pendingDreamMemoryIds,
     recordSkippedDreamBatch,
-    recordDreamSpeakers,
     type DreamSessionState
 } from './state.ts'
 
@@ -90,10 +89,6 @@ export async function runDreamSession(input: DreamSessionRunInput) {
             speakers = refreshed.speakers
         }
         const batch = state.currentBatch!
-        recordDreamSpeakers(
-            state,
-            batch.entries.flatMap((entry) => entry.speakerKeys)
-        )
         const entries = await withSourceLabels(ctx, batch.entries)
         signal?.throwIfAborted()
         const modelEntries = await withModelMemoryIds(input.repository, input.presetId, entries)
