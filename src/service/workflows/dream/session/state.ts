@@ -16,7 +16,7 @@ export interface DreamSessionState {
     trace?: PostExtractionTrace
     completedBatches: DreamBatchCoverage[]
     untouchedSeedIds: string[]
-    involvedSpeakerKeys?: Set<string>
+    profileMemoryIds: Set<string> | undefined
     batches: readonly DreamBatch[]
     nextBatchIndex: number
     currentBatch: DreamBatch | undefined
@@ -33,6 +33,7 @@ export function createDreamSessionState(
 ): DreamSessionState {
     return {
         mode,
+        profileMemoryIds: mode === 'post-extraction' ? new Set(targetMemoryIds) : undefined,
         completedBatches: [],
         untouchedSeedIds: [],
         batches: [],
@@ -92,15 +93,16 @@ export function pendingDreamMemoryIds(state: DreamSessionState): string[] {
 export function recordDreamOperation(
     state: DreamSessionState,
     ids: readonly string[],
-    operation: 'kept' | 'updated' | 'merged' | 'split' | 'archived'
+    operation: 'kept' | 'updated' | 'merged' | 'split' | 'archived',
+    outputs: readonly { id: string }[] = []
 ) {
     for (const id of ids) {
         state.processedMemoryIds.add(id)
+        if (operation !== 'kept') state.profileMemoryIds?.delete(id)
     }
-    if (operation !== 'kept' && state.involvedSpeakerKeys) {
-        for (const entry of state.currentBatch!.entries) {
-            if (ids.includes(entry.id)) recordDreamSpeakers(state, entry.speakerKeys)
-        }
+    for (const entry of outputs) {
+        state.availableMemoryIds.add(entry.id)
+        state.profileMemoryIds?.add(entry.id)
     }
     if (operation === 'merged' || operation === 'split') {
         state.stats[operation]++
@@ -168,12 +170,4 @@ export function getDreamCoverage(state: DreamSessionState) {
             state.targetMemoryIds.size - unprocessedMemoryIds.length,
         unprocessedMemoryIds
     }
-}
-
-export function recordDreamSpeakers(
-    state: DreamSessionState,
-    speakerKeys: readonly string[]
-) {
-    if (state.involvedSpeakerKeys === undefined) return
-    for (const key of speakerKeys) state.involvedSpeakerKeys.add(key)
 }

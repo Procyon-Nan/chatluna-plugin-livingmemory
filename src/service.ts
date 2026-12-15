@@ -124,12 +124,16 @@ export default class LivingmemoryService extends Service {
             this.mutations,
             this.vectorIndex,
             this.dreamWorker,
-            (presetId, input, speakerKeys) => {
+            (presetId, input, profileMemoryIds) => {
                 const enabled = input.mode === 'post-extraction'
                     ? this.config.enableUserProfileGeneration
                     : this.config.enableDreamUserProfileGeneration
                 if (!enabled) return
-                this.userProfiles.queueGeneration(presetId, speakerKeys, input.mode === 'post-extraction' ? input.record : undefined)
+                this.userProfiles.queueGeneration(
+                    presetId,
+                    profileMemoryIds,
+                    input.mode === 'post-extraction' ? input.record : undefined
+                )
             },
             this.presetPersona,
             this.searchEngine
@@ -154,12 +158,10 @@ export default class LivingmemoryService extends Service {
             this.presetPersona,
             ctx.logger,
             (presetId, { memories, speakers }, enableAutoDream, record) => {
-                if (enableAutoDream) {
-                    this.dreamCoordinator.queueAfterExtraction(presetId, memories.map(entry => entry.id), record, speakers)
-                } else if (this.config.enableUserProfileGeneration) {
-                    const speakerKeys = [...new Set(memories.flatMap(entry => entry.speakerKeys))]
-                    this.userProfiles.queueGeneration(presetId, speakerKeys, record)
-                }
+                if (!enableAutoDream && !this.config.enableUserProfileGeneration) return
+                const ids = memories.map(entry => entry.id)
+                if (enableAutoDream) this.dreamCoordinator.queueAfterExtraction(presetId, ids, record, speakers)
+                else this.userProfiles.queueGeneration(presetId, ids, record)
             }
         )
         this.conversationHooks = new LivingMemoryConversationHooks(ctx, {

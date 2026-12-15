@@ -34,10 +34,10 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
         return this.ctx.get('database')!
     }
 
-    async listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]> {
+    async listPresetSpeakers(presetId: string, speakerKeys?: string[]): Promise<PresetSpeakerRecord[]> {
         const speakers = await this.database.get(
             'living_memory_preset_speaker',
-            { presetId }
+            speakerKeys ? { presetId, speakerKey: { $in: speakerKeys } } : { presetId }
         )
 
         return speakers

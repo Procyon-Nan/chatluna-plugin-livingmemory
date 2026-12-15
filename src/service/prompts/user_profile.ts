@@ -13,6 +13,7 @@ export interface UserProfilePromptInput {
     group: {
         speakerLabel: string
         entries: MemoryEntryWithSource[]
+        incremental?: boolean
         matchedEntryCount: number
         existingProfile?: UserProfileRecord
     }
@@ -41,6 +42,7 @@ export const buildUserProfilePrompts = (
         '</task>',
         '',
         '<update_rules>',
+        ...(input.group.incremental ? ['本次只提供新增或变动后的记忆。保留原画像中未受影响的信息，不要因本次记忆未提及就删除。'] : []),
         `1. 如果${escapedSpeakerLabel}的人物画像已经存在，就在它的基础之上进行更新和修正。`,
         '2. 如果旧的人物画像与记忆内容冲突，就以记忆中的信息为准，进行更新与修正。',
         `3. 人物画像正文以你对${escapedSpeakerLabel}的关系视角，使用第三人称撰写。`,
@@ -57,9 +59,9 @@ export const buildUserProfilePrompts = (
         '</output_contract>'
     ].join('\n')
 
-    const memoryCountNotice =
-        `你总共有 ${input.group.matchedEntryCount} 条与${escapedSpeakerLabel}` +
-        `相关的记忆，下面是其中最重要的 ${input.group.entries.length} 条。`
+    const memoryCountNotice = input.group.incremental
+        ? `本次与${escapedSpeakerLabel}相关的新增或变动记忆共 ${input.group.entries.length} 条。`
+        : `你总共有 ${input.group.matchedEntryCount} 条与${escapedSpeakerLabel}相关的记忆，下面是其中最重要的 ${input.group.entries.length} 条。`
     const inputPrompt = [
         '<user_profile_input>',
         ...formatXmlBlock(

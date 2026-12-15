@@ -33,6 +33,12 @@ type LivingMemoryUserProfileConfig = Pick<
     'userProfileMemoryLimit' | 'mainModel'
 >
 
+interface ProfileOptions {
+    force?: boolean
+    memoryIds?: string[] | undefined
+    trace?: UserProfileTrace | undefined
+}
+
 export interface UserProfileGenerationResult {
     generated: number
     detail: string
@@ -42,6 +48,7 @@ export interface UserProfileGroup {
     speakerKey: string
     speakerLabel: string
     entries: MemoryEntryWithSource[]
+    incremental: boolean
     matchedEntryCount: number
     existingProfile?: UserProfileRecord
 }
@@ -72,24 +79,18 @@ export class LivingMemoryUserProfileService {
     async regenerate(
         presetId: string,
         speakerKeys?: string[],
-        options: { force?: boolean; trace?: UserProfileTrace | undefined } = {}
+        options: ProfileOptions = {}
     ): Promise<UserProfileGenerationResult> {
         return this.tasks.run(presetId, signal => this.queue.run(presetId, async () => {
             signal.throwIfAborted()
-            return this.generate(
-                presetId,
-                speakerKeys,
-                signal,
-                options.force === true,
-                options.trace
-            )
+            return this.generate(presetId, speakerKeys, signal, options)
         }))
     }
 
-    queueGeneration(presetId: string, speakerKeys?: string[], record?: ExtractionRecorder) {
-        if (this.tasks.blocked(presetId)) return
+    queueGeneration(presetId: string, memoryIds?: string[], record?: ExtractionRecorder) {
+        if (this.tasks.blocked(presetId) || memoryIds?.length === 0) return
         const trace = record && new UserProfileTrace(record({ title: '用户画像更新' }))
-        void this.regenerate(presetId, speakerKeys, { trace }).then(() => {
+        void this.regenerate(presetId, undefined, { memoryIds, trace }).then(() => {
             void trace?.finish()
         }, error => {
             const cancelled = this.tasks.blocked(presetId)
@@ -106,30 +107,32 @@ export class LivingMemoryUserProfileService {
         presetId: string,
         speakerKeys: string[] | undefined,
         signal: AbortSignal,
-        force: boolean,
-        trace?: UserProfileTrace
+        { force, memoryIds, trace }: ProfileOptions
     ): Promise<UserProfileGenerationResult> {
-        const speakers = await this.repository.listPresetSpeakers(presetId)
+        const incremental = memoryIds !== undefined
+        const changed = incremental ? await this.loadMemoryGroups(presetId, memoryIds) : undefined
+        if (changed?.size === 0) return { generated: 0, detail: '没有涉及用户的活跃记忆' }
+
+        const speakers = await this.repository.listPresetSpeakers(presetId, changed && [...changed.keys()])
         const speakerByKey = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
-        const keys = normalizeSpeakerKeys(speakerKeys ?? [...speakerByKey.keys()])
-        const memoryGroups = await this.loadMemoryGroups(presetId, keys)
+        const memoryGroups = changed ?? await this.loadHistory(
+            presetId, speakerKeys ? normalizeSpeakerKeys(speakerKeys) : [...speakerByKey.keys()]
+        )
         const profileGroups: UserProfileGroup[] = []
-        for (const speakerKey of keys) {
+        for (const [speakerKey, entries] of memoryGroups) {
             const speaker = speakerByKey.get(speakerKey)
-            const entries = memoryGroups.get(speakerKey) ?? []
             if (speaker?.speakerId == null || speaker.platform == null) {
                 trace?.skip(speaker?.speakerLabel ?? speakerKey, entries.length, '缺少平台用户信息')
-                continue
-            }
-            if (entries.length === 0) {
-                trace?.skip(speaker.speakerLabel, entries.length, '没有关联的活跃记忆')
                 continue
             }
             profileGroups.push({
                 speakerKey,
                 speakerLabel: speaker.speakerLabel,
                 matchedEntryCount: entries.length,
-                entries: entries.sort(compareEntriesByProfilePriority).slice(0, this.config.userProfileMemoryLimit)
+                incremental,
+                entries: incremental
+                    ? entries
+                    : entries.sort(compareEntriesByProfilePriority).slice(0, this.config.userProfileMemoryLimit)
             })
         }
         if (profileGroups.length === 0) {
@@ -151,8 +154,7 @@ export class LivingMemoryUserProfileService {
         for (const group of profileGroups) {
             const existing = existingProfileByKey.get(group.speakerKey)
             if (existing) group.existingProfile = existing
-            if (force || !this.isProfileUpToDate(group)) pendingGroups.push(group)
-            else trace?.skip(group.speakerLabel, group.matchedEntryCount, '入选记忆自上次审阅后未变')
+            if (incremental || force || !this.isProfileUpToDate(group)) pendingGroups.push(group)
         }
         if (pendingGroups.length === 0) {
             return {
@@ -214,40 +216,25 @@ export class LivingMemoryUserProfileService {
         }
     }
 
-    // 关联索引与记忆分两次读取，按当前活跃状态和用户关联分组。
-    private async loadMemoryGroups(
-        presetId: string,
-        speakerKeys: string[]
-    ) {
-        const links = await this.repository.listActiveMemorySpeakerLinks(
-            presetId,
-            speakerKeys
-        )
-        const activeEntryById = new Map(
-            (
-                await this.repository.getEntriesWithSources(presetId, [
-                    ...new Set(links.map((link) => link.memoryId))
-                ])
-            )
-                .filter((entry) => entry.status === 'active')
-                .map((entry) => [entry.id, entry] as const)
-        )
-        const entriesBySpeakerKey = new Map<string, MemoryEntryWithSource[]>()
-        for (const link of links) {
-            const entry = activeEntryById.get(link.memoryId)
-            if (entry?.speakerKeys.includes(link.speakerKey) !== true) {
-                continue
-            }
+    private async loadHistory(presetId: string, keys: string[]) {
+        const links = await this.repository.listActiveMemorySpeakerLinks(presetId, keys)
+        const ids = [...new Set(links.map(link => link.memoryId))]
+        return this.loadMemoryGroups(presetId, ids, new Set(keys))
+    }
 
-            const entries = entriesBySpeakerKey.get(link.speakerKey)
-            if (entries == null) {
-                entriesBySpeakerKey.set(link.speakerKey, [entry])
-            } else {
-                entries.push(entry)
+    private async loadMemoryGroups(presetId: string, memoryIds: string[], selected?: Set<string>) {
+        const groups = new Map<string, MemoryEntryWithSource[]>()
+        const entries = await this.repository.getEntriesWithSources(presetId, memoryIds)
+        for (const entry of entries) {
+            if (entry.status !== 'active') continue
+            for (const key of entry.speakerKeys) {
+                if (selected && !selected.has(key)) continue
+                const group = groups.get(key)
+                if (group) group.push(entry)
+                else groups.set(key, [entry])
             }
         }
-
-        return entriesBySpeakerKey
+        return groups
     }
 
     private latestTimestamp(entries: MemoryEntryWithSource[]) {

@@ -17,7 +17,6 @@ import {
 import type { LivingMemoryLoopTool } from '../../tool_call.ts'
 import {
     recordDreamOperation,
-    recordDreamSpeakers,
     type DreamSessionState
 } from './state.ts'
 
@@ -81,11 +80,7 @@ export const createDreamSessionTools = ({
                     )
                 )
                 state.trace?.change('拆分', [sourceId], result.memories)
-                recordDreamOperation(state, [sourceId], 'split')
-                for (const memory of result.memories) {
-                    recordDreamSpeakers(state, memory.speakerKeys)
-                    state.availableMemoryIds.add(memory.id)
-                }
+                recordDreamOperation(state, [sourceId], 'split', result.memories)
                 return splitToolResult(repository, presetId, sourceId, result)
             }
         },
@@ -106,8 +101,7 @@ export const createDreamSessionTools = ({
                 if (record === null) throw missingMemory(input.memoryId)
                 const saved = record ?? { id, ...memory }
                 state.trace?.change('更新', [id], [saved])
-                recordDreamOperation(state, [id], 'updated')
-                recordDreamSpeakers(state, saved.speakerKeys)
+                recordDreamOperation(state, [id], 'updated', [saved])
                 return { memoryId: display(id), updated: true, warnings }
             }
         },
@@ -126,9 +120,7 @@ export const createDreamSessionTools = ({
                     toAttributedMemory(input.memory, speakerKeysOf(input.memory))
                 )
                 state.trace?.change('合并', ids, [result.memory])
-                recordDreamOperation(state, ids, 'merged')
-                recordDreamSpeakers(state, result.memory.speakerKeys)
-                state.availableMemoryIds.add(result.memory.id)
+                recordDreamOperation(state, ids, 'merged', [result.memory])
                 return mergeToolResult(repository, presetId, ids, result)
             }
         },

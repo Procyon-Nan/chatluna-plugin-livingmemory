@@ -277,8 +277,8 @@ export class LivingMemoryRepository
         return this.snapshots.deleteSnapshotsByPreset(presetId)
     }
 
-    listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]> {
-        return this.userProfiles.listPresetSpeakers(presetId)
+    listPresetSpeakers(presetId: string, speakerKeys?: string[]): Promise<PresetSpeakerRecord[]> {
+        return this.userProfiles.listPresetSpeakers(presetId, speakerKeys)
     }
 
     upsertPresetSpeaker(input: PresetSpeakerInput): Promise<void> {

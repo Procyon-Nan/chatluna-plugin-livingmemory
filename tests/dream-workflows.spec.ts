@@ -53,7 +53,6 @@ const runService = async (
         mainModel?: string
         signal?: AbortSignal
         postExtraction?: boolean
-        profileUsers?: string[]
     } = {}
 ) => {
     let outcome!: {
@@ -79,11 +78,6 @@ const runService = async (
             )
         )
         const profileCalls: string[][] = []
-        if (options.profileUsers) {
-            await repository.updateMemory(entries[0].id, {
-                speakerKeys: options.profileUsers
-            })
-        }
         let rounds = 0
         const ctx = {
             logger,
@@ -142,8 +136,8 @@ const runService = async (
                 },
                 bisect: async (input) => bisectDreamMemories(input)
             },
-            (_presetId, _mode, keys) => {
-                if (options.profileUsers) profileCalls.push(keys!)
+            (_presetId, _input, ids) => {
+                if (ids) profileCalls.push(ids)
             },
             persona,
             { searchMemoriesDetailed: async () => [] }
@@ -307,16 +301,5 @@ it('skips the model session for a singleton post-extraction group', async () => 
     assert.equal(outcome.result.status, 'completed')
     assert.equal(outcome.result.batchCount, 0)
     assert.equal(outcome.result.untouchedSeedIds.length, 1)
-})
-
-it('triggers singleton seed profiles after skipping the Dream decision session', async () => {
-    const outcome = await runService(
-        () => {
-            throw new Error('singleton should not request a decision')
-        },
-        { postExtraction: true, profileUsers: ['seed-user'] }
-    )
-    assert.equal(outcome.rounds, 0)
-    assert.equal(outcome.result.status, 'completed')
-    assert.deepEqual(outcome.profileCalls, [['seed-user']])
+    assert.deepEqual(outcome.profileCalls, [outcome.result.untouchedSeedIds])
 })

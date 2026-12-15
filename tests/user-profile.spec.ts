@@ -64,7 +64,7 @@ const createHarness = (
     }
     const memories = options.memories ?? [memory]
     const repository: UserProfileRepository & UserProfileMemoryRepository = {
-        getEntriesWithSources: async () => memories,
+        getEntriesWithSources: async (_, ids) => memories.filter(entry => ids.includes(entry.id)),
         listActiveMemorySpeakerLinks: async () => memories.map(entry => ({ speakerKey: '张三', memoryId: entry.id })),
         listPresetSpeakers: async () => [
             {
@@ -115,7 +115,7 @@ const createHarness = (
         invocations,
         automatic: (responses: unknown[]) => new Promise<{ status: string; summary: string }>(resolve => {
             pending = [...responses]
-            service.queueGeneration('preset-1', ['张三'], ({ title }) => {
+            service.queueGeneration('preset-1', memories.map(entry => entry.id), ({ title }) => {
                 assert.equal(title, '用户画像更新')
                 return {
                     async call() {}, async result() {},
@@ -202,18 +202,30 @@ const createKeepCall = () => ({
     reason: '旧画像已涵盖这些记忆'
 })
 
-it('traces only selected memories and the saved profile change', async () => {
-    const h = createHarness({
+it('reviews all changes without a historical lookup or importance cutoff', async () => {
+    const options = {
         memories: [{ ...memory, id: 'low', importance: 0.1, content: '低优先级记忆' }, memory],
         userProfileMemoryLimit: 1,
         existingSourceMemoryIds: []
-    })
+    }
+    const h = createHarness(options)
+    const speakers = h.repository.listPresetSpeakers
+    h.repository.listPresetSpeakers = async (presetId, keys) => {
+        assert.deepEqual(keys, ['张三'])
+        return speakers(presetId, keys)
+    }
+    h.repository.listActiveMemorySpeakerLinks = async () => assert.fail('unexpected history lookup')
     const { status, summary } = await h.automatic([createProfileCall()])
     assert.equal(status, 'ok')
-    assert.match(summary, /张三 · 更新画像.*关联记忆 2 条 · 本次使用 1 条.*张三正在准备考试。/su)
+    assert.match(summary, /张三 · 更新画像.*本次新增或变动 2 条.*张三正在准备考试。/su)
     assert.ok(summary.includes('**关联用户**：张三'))
     assert.ok(summary.includes('\\- 旧画像  \n\\+ ' + profileContent))
-    assert.doesNotMatch(summary + h.invocations[0].prompt, /低优先级记忆/u)
+    assert.match(h.invocations[0].prompt, /旧画像.*低优先级记忆/su)
+    assert.doesNotMatch(h.invocations[0].prompt, /最重要/u)
+
+    const full = createHarness(options)
+    await full.run([createProfileCall()])
+    assert.doesNotMatch(full.invocations[0].prompt, /低优先级记忆/u)
 })
 
 it('preserves model inputs and the user when saving a profile fails', async () => {
@@ -225,11 +237,11 @@ it('preserves model inputs and the user when saving a profile fails', async () =
 })
 
 it('distinguishes skipped profiles, creation, model review and failed decisions', async () => {
-    const empty = await createHarness({ memories: [] }).automatic([])
-    assert.equal(empty.status, 'skipped')
-    assert.match(empty.summary, /没有关联的活跃记忆，未调用模型/u)
-    const current = await createHarness({ existingSourceMemoryIds: [memory.id], existingProfileUpdatedAt: new Date(+now + 1) }).automatic([])
-    assert.match(current.summary, /系统跳过.*入选记忆自上次审阅后未变，未调用模型/su)
+    const archived = await createHarness({ memories: [{ ...memory, status: 'archived' }] }).automatic([])
+    assert.equal(archived.status, 'skipped')
+    assert.match(archived.summary, /没有关联用户的活跃记忆/u)
+    const current = await createHarness({ existingSourceMemoryIds: [memory.id], existingProfileUpdatedAt: new Date(+now + 1) }).automatic([createKeepCall()])
+    assert.match(current.summary, /模型保留原画像/u)
     assert.ok((await createHarness().automatic([createProfileCall()])).summary.includes('**新增画像**  \n\\+ ' + profileContent))
     const kept = await createHarness({ existingSourceMemoryIds: [] }).automatic([createKeepCall()])
     assert.match(kept.summary, /张三 · 模型保留原画像/u)

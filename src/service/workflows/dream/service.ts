@@ -60,7 +60,7 @@ export class LivingMemoryDreamService {
         private readonly onOrganized: (
             presetId: string,
             input: DreamRunInput,
-            speakerKeys?: string[]
+            profileMemoryIds?: string[]
         ) => void,
         private readonly presetPersona: PresetPersonaResolver,
         private readonly search: Pick<
@@ -91,11 +91,6 @@ export class LivingMemoryDreamService {
                     input.memoryIds
                 )
                 input.trace.setSeeds(seeds)
-                state.involvedSpeakerKeys = new Set(
-                    seeds
-                        .filter((entry) => entry.status === 'active')
-                        .flatMap((entry) => entry.speakerKeys)
-                )
                 const plan = await buildPostExtractionDreamBatches(
                     presetId,
                     input.memoryIds,
@@ -186,9 +181,7 @@ export class LivingMemoryDreamService {
             this.onOrganized(
                 presetId,
                 input,
-                state.involvedSpeakerKeys === undefined
-                    ? undefined
-                    : [...state.involvedSpeakerKeys]
+                state.profileMemoryIds && [...state.profileMemoryIds]
             )
         }
         return {

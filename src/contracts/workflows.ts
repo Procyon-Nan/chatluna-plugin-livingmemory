@@ -216,7 +216,7 @@ export interface UserProfileMemoryRepository {
 }
 
 export interface UserProfileRepository {
-    listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]>
+    listPresetSpeakers(presetId: string, speakerKeys?: string[]): Promise<PresetSpeakerRecord[]>
     upsertPresetSpeaker(input: PresetSpeakerInput): Promise<void>
     listUserProfilesByPreset(presetId: string): Promise<UserProfileRecord[]>
     /** 按请求的发言人顺序返回画像，每人只取与写入目标一致的规范行。 */
