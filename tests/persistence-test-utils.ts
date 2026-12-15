@@ -1,3 +1,4 @@
+import { createSpeakerKey } from '../src/service/memory/speaker_identity.ts'
 import { Context } from 'cordis'
 import { database as conversationsDatabase } from '@chatluna/conversations'
 import Database from '@cordisjs/plugin-database'
@@ -30,4 +31,7 @@ export const withLivingMemoryRepository = async <T>(
   } finally {
     await ctx.fiber.dispose()
   }
+}
+export function testSpeaker(speakerLabel: string, speakerId = speakerLabel, platform = 'onebot') {
+    return { speakerLabel, speakerId, platform, speakerKey: createSpeakerKey(platform, speakerId) }
 }

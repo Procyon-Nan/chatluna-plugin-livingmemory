@@ -562,13 +562,13 @@ function MemoryBody({ content }: { content: string }) {
 }
 
 const profileName = ({ speakerLabel, speakerId }: LivingMemoryProfileView) =>
-    speakerId ? `${speakerLabel}(${speakerId})` : speakerLabel
+    `${speakerLabel}(${speakerId})`
 
 function ProfileAvatar({ profile, selfId }: { profile: LivingMemoryProfileView; selfId: string | undefined }) {
     const { platform, speakerId } = profile
     const { data } = useQuery({
         queryKey: ['directory', 'entity', 'user', platform, selfId, speakerId],
-        queryFn: platform && selfId && speakerId
+        queryFn: selfId
             ? ({ signal }) => findDirectoryEntity({ kind: 'user', platform, selfId, id: speakerId }, signal)
             : skipToken,
         staleTime: 60_000

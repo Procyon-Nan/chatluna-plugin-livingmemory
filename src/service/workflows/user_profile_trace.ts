@@ -2,18 +2,13 @@ import type { PluginRun } from '@chatluna/conversations'
 import type { UserProfileGroup, UserProfileOutcome } from '../user_profile.ts'
 import { formatTraceChange, formatTraceMemory, traceText, type TraceSpeakers } from './trace_memory.ts'
 
-const labels = { created: '生成画像', updated: '更新画像', kept: '模型保留原画像', deferred: '模型暂不生成', skipped: '系统跳过', failed: '失败' }
+const labels = { created: '生成画像', updated: '更新画像', kept: '模型保留原画像', deferred: '模型暂不生成', failed: '失败' }
 
 export class UserProfileTrace {
     private readonly sections: string[] = []
-    private readonly counts = { created: 0, updated: 0, kept: 0, deferred: 0, skipped: 0, failed: 0 }
+    private readonly counts = { created: 0, updated: 0, kept: 0, deferred: 0, failed: 0 }
 
     constructor(private readonly run: PluginRun) {}
-
-    skip(label: string, count: number, reason: string) {
-        this.counts.skipped++
-        this.sections.push(`**${traceText(label)} · 系统跳过**  \n本次新增或变动 ${count} 条 · ${reason}，未调用模型`)
-    }
 
     result(group: UserProfileGroup, outcome: UserProfileOutcome, speakers: TraceSpeakers) {
         const change = group.existingProfile ? 'updated' : 'created'
@@ -39,10 +34,10 @@ export class UserProfileTrace {
             ? [header, ...this.sections].join('\n\n')
             : '本次变动中没有关联用户的活跃记忆'
         if (cancelled) return this.run.end({ status: 'skipped', summary: '画像任务已取消\n' + summary })
-        const { failed, skipped } = this.counts
+        const { failed } = this.counts
         if (error !== undefined || failed) {
             return this.run.end({ status: 'error', summary, error: error ?? `${failed} 人画像处理失败` })
         }
-        return this.run.end({ status: skipped === this.sections.length ? 'skipped' : 'ok', summary })
+        return this.run.end({ status: this.sections.length === 0 ? 'skipped' : 'ok', summary })
     }
 }

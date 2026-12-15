@@ -8,7 +8,8 @@ import {
     createPresetImportId,
     createPresetSpeakerId
 } from './normalizers.ts'
-import { createSyntheticSpeakerLabel } from '../memory/speaker_identity.ts'
+import { normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
+import { stableIdentity } from './speaker_migration.ts'
 import { normalizeMemorySourceOrigins } from '../memory/origins/source_origins.ts'
 
 const PRESET_IMPORT_BATCH_SIZE = 100
@@ -86,10 +87,14 @@ export async function importPresetData(
             table: 'living_memory_entry' | 'living_memory_user_profile',
             batch: readonly { id: string }[]
         ) => {
-            const [foreign] = await database.get(table, {
-                id: { $in: batch.map(row => row.id) }, presetId: { $ne: targetPresetId }
-            }, ['id'])
+            const existing = await database.get(table, {
+                id: { $in: batch.map(row => row.id) }
+            }, ['id', 'presetId'])
+            const foreign = existing.find(row => row.presetId !== targetPresetId)
             if (foreign) throw new Error(`导入 ID 已属于其他预设：${foreign.id}`)
+            if (table === 'living_memory_user_profile' && existing.length) {
+                throw new Error('画像 ID 已属于其他用户：' + existing[0].id)
+            }
         }
         await runPresetImportBatches(
             'entries',
@@ -133,44 +138,14 @@ export async function importPresetData(
             'user profiles',
             rows.userProfileRows,
             async (batch) => {
+                // 同身份的旧画像已清理。其余同 ID 行均属于其他用户或预设。
                 await checkOwnership('living_memory_user_profile', batch)
                 await database.upsert('living_memory_user_profile', batch)
             }
         )
-        // 旧导出中的活跃条目可能带有名册尚未收录的键，没有
-        // 注册行，Dream 渲染会缺行。为既不在文件也不在库里的键合成注册行；
-        // 库中既有行不覆盖——导入按整行 upsert，合成行会抹掉同键的完整身份。
-        const knownSpeakerKeys = new Set([
-            ...data.presetSpeakers.map((speaker) => speaker.speakerKey),
-            ...(
-                await database.get('living_memory_preset_speaker', {
-                    presetId: targetPresetId
-                })
-            ).map((row) => row.speakerKey)
-        ])
-        const importedActiveKeys = new Set(
-            rows.entrySpeakerRows.map((row) => row.speakerKey)
-        )
-        const synthesizedAt = new Date()
-        const synthesizedRows = [...importedActiveKeys]
-            .filter((speakerKey) => !knownSpeakerKeys.has(speakerKey))
-            .map((speakerKey) => {
-                const speakerLabel = createSyntheticSpeakerLabel(speakerKey)
-                return {
-                    id: createPresetSpeakerId(targetPresetId, speakerKey),
-                    presetId: targetPresetId,
-                    speakerKey,
-                    speakerLabel,
-                    speakerAliases: [speakerLabel],
-                    speakerId: null,
-                    platform: null,
-                    createdAt: synthesizedAt,
-                    updatedAt: synthesizedAt
-                }
-            })
         await runPresetImportBatches(
             'preset speakers',
-            [...rows.presetSpeakerRows, ...synthesizedRows],
+            rows.presetSpeakerRows,
             async (batch) => {
                 await database.upsert('living_memory_preset_speaker', batch)
             }
@@ -213,34 +188,47 @@ function buildPresetImportRows(
             updatedAt: new Date(entry.updatedAt)
         }
     }
+    const keys = new Map<string, string>()
+    const identities = new Set<string>()
+    const presetSpeakerRows = data.presetSpeakers.map(speaker => {
+        const identity = stableIdentity(speaker)
+        if (!identity) throw new Error('导入用户身份缺失或不匹配：' + speaker.speakerKey)
+        const { speakerKey } = identity
+        if (keys.has(speaker.speakerKey) || identities.has(speakerKey)) {
+            throw new Error('导入名册存在重复身份：' + speaker.speakerKey)
+        }
+        keys.set(speaker.speakerKey, speakerKey)
+        identities.add(speakerKey)
+        return {
+            ...identity, id: createPresetSpeakerId(targetPresetId, speakerKey),
+            presetId: targetPresetId,
+            speakerAliases: [...new Set([...(speaker.speakerAliases ?? []), identity.speakerLabel])],
+            createdAt: new Date(speaker.createdAt), updatedAt: new Date(speaker.updatedAt)
+        }
+    })
+    const resolveKey = (key: string) => {
+        const resolved = keys.get(key)
+        if (!resolved) throw new Error('导入文件缺少用户身份：' + key)
+        return resolved
+    }
     const entryRows = data.version === 1 || data.version === 2
         ? data.entries.map(entry => createEntryRow(entry, []))
-        : data.entries.map(entry => createEntryRow(entry, entry.speakerKeys))
-    const speakerKeys = [
-        ...new Set(data.userProfiles.map((profile) => profile.speakerKey))
-    ]
-    const userProfileRows = data.userProfiles.map((profile) => ({
+        : data.entries.map(entry => createEntryRow(entry, normalizeSpeakerKeys(entry.speakerKeys.map(resolveKey))))
+    const userProfileRows = data.userProfiles.map(profile => ({
         id: resolveImportId('user-profile', profile.id),
         presetId: targetPresetId,
-        speakerKey: profile.speakerKey,
+        speakerKey: resolveKey(profile.speakerKey),
         speakerLabel: profile.speakerLabel,
         content: profile.content,
         sourceMemoryIds: profile.sourceMemoryIds.map(resolveEntryImportId),
         createdAt: new Date(profile.createdAt),
         updatedAt: new Date(profile.updatedAt)
     }))
-    const presetSpeakerRows = data.presetSpeakers.map((speaker) => ({
-        id: createPresetSpeakerId(targetPresetId, speaker.speakerKey),
-        presetId: targetPresetId,
-        speakerKey: speaker.speakerKey,
-        speakerLabel: speaker.speakerLabel,
-        speakerAliases: speaker.speakerAliases ?? [speaker.speakerLabel],
-        speakerId: speaker.speakerId,
-        platform: speaker.platform ?? null,
-        createdAt: new Date(speaker.createdAt),
-        updatedAt: new Date(speaker.updatedAt)
-    }))
-
+    const speakerKeys = userProfileRows.map(profile => profile.speakerKey)
+    if (new Set(speakerKeys).size !== speakerKeys.length ||
+        new Set(userProfileRows.map(profile => profile.id)).size !== userProfileRows.length) {
+        throw new Error('导入文件存在重复的用户画像。')
+    }
     const entrySpeakerRows = entryRows.flatMap(
         createActiveMemorySpeakerRows
     )

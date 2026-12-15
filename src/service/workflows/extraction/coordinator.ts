@@ -334,9 +334,7 @@ export class LivingMemoryExtractionCoordinator {
         const extracted = result.extracted
         let resultBatch: SavedExtraction | undefined
         if (extracted.length > 0) {
-            // 铸键不变量：窗口说话人随记忆一并提交，注册与追加在变更服务
-            // 的同一预设级队列操作内完成（注册先行、两事务，依据见
-            // appendExtractedMemories），否则 Dream 按 key 反查标签时会缺行。
+            // 在同一预设队列中先注册发言人，再保存记忆，避免清空操作插入两次写入之间。
             const saved = await this.memoryWriter.appendExtractedMemories(
                 { ...scope, conversationId: memorySourceId(scope.conversationId, options.routeId) },
                 payload.sourceOriginMessages,

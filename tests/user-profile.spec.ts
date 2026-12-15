@@ -79,7 +79,6 @@ const createHarness = (
                 updatedAt: now
             }
         ],
-        upsertPresetSpeaker: async () => {},
         listUserProfilesByPreset: async () => existingProfiles,
         listUserProfilesBySpeakerKeys: async () => existingProfiles,
         replaceUserProfile: async (_presetId, profile) => {

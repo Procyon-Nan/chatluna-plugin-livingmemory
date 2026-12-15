@@ -112,8 +112,12 @@ it('atomically creates a memory and archives all merge sources', async () => {
 it('maintains active memory speaker links across memory lifecycle changes', async () => {
     await withRepository(async (ctx, repository) => {
         const memory = await createMemory(repository, 'memory', 'active')
+        const activeKeys = async () => {
+            const links = await ctx.database.get('living_memory_entry_speaker', { presetId: scope.presetId })
+            return [...new Set(links.map(link => link.speakerKey))].sort()
+        }
         assert.deepEqual(
-            await repository.listActiveMemorySpeakerKeys(scope.presetId),
+            await activeKeys(),
             ['memory-speaker']
         )
 
@@ -135,19 +139,19 @@ it('maintains active memory speaker links across memory lifecycle changes', asyn
 
         await repository.archiveActiveEntries(scope.presetId, [memory.id])
         assert.deepEqual(
-            await repository.listActiveMemorySpeakerKeys(scope.presetId),
+            await activeKeys(),
             []
         )
 
         await repository.updateMemory(memory.id, { status: 'active' })
         assert.deepEqual(
-            await repository.listActiveMemorySpeakerKeys(scope.presetId),
+            await activeKeys(),
             ['replacement-speaker']
         )
 
         await repository.deleteEntries(scope.presetId, [memory.id])
         assert.deepEqual(
-            await repository.listActiveMemorySpeakerKeys(scope.presetId),
+            await activeKeys(),
             []
         )
 
@@ -169,7 +173,7 @@ it('maintains active memory speaker links across memory lifecycle changes', asyn
             ]
         )
         assert.deepEqual(
-            await repository.listActiveMemorySpeakerKeys(scope.presetId),
+            await activeKeys(),
             ['speaker-a', 'speaker-b']
         )
         assert.deepEqual(

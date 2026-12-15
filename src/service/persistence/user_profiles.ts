@@ -1,16 +1,14 @@
-import { reconcilePresetSpeaker } from './speaker_reconciliation.ts'
+import { createSpeakerKey, normalizeSpeakerAliasKey } from '../memory/speaker_identity.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type {
     MemorySpeaker,
-    PresetSpeakerInput,
     PresetSpeakerRecord,
     UserProfileInput,
     UserProfileRecord
 } from '../../contracts/memory.ts'
 import {
     createPresetSpeakerId,
-    normalizeOptionalString,
     normalizePresetSpeakerRecord,
     normalizeUserProfileRecord
 } from './normalizers.ts'
@@ -52,103 +50,42 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
             )
     }
 
-    async upsertPresetSpeaker(input: PresetSpeakerInput) {
-        const presetId = input.presetId.trim()
-        const speakerKey = input.speakerKey.trim()
-        const speakerLabel = input.speakerLabel.trim()
-        if (
-            presetId.length === 0 ||
-            speakerKey.length === 0 ||
-            speakerLabel.length === 0
-        ) {
-            return
-        }
-
-        const now = new Date()
-        const id = createPresetSpeakerId(presetId, speakerKey)
-        const record = {
-            presetId,
-            speakerKey,
-            speakerLabel,
-            speakerAliases: [speakerLabel],
-            speakerId: normalizeOptionalString(input.speakerId),
-            platform: normalizeOptionalString(input.platform),
-            updatedAt: now
-        }
-        await this.transact(async (database) => {
-            const existing = (
-                await database.get('living_memory_preset_speaker', { id })
-            )[0]
-
-            if (existing == null) {
-                await database.create('living_memory_preset_speaker', {
-                    ...record,
-                    id,
-                    createdAt: now
+    async registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {
+        if (!speakers.length) return
+        await this.transact(async database => {
+            const rows = await database.get('living_memory_preset_speaker', {
+                presetId, speakerKey: { $in: speakers.map(speaker => speaker.speakerKey) }
+            })
+            const existing = new Map(rows.map(row => [row.speakerKey, normalizePresetSpeakerRecord(row)]))
+            const changes: PresetSpeakerRecord[] = []
+            const now = new Date()
+            for (const speaker of speakers) {
+                const platform = speaker.platform.trim()
+                const speakerId = speaker.speakerId.trim()
+                const speakerLabel = speaker.speakerLabel.trim()
+                const { speakerKey } = speaker
+                if (!platform || !speakerId || !speakerLabel ||
+                    speakerKey !== createSpeakerKey(platform, speakerId)) {
+                    throw new Error('发言人身份与关联键不匹配。')
+                }
+                const previous = existing.get(speakerKey)
+                const aliases = new Map<string, string>()
+                for (const label of [...(previous?.speakerAliases ?? []), ...(speaker.speakerAliases ?? []), speakerLabel]) {
+                    aliases.set(normalizeSpeakerAliasKey(label), label)
+                }
+                const speakerAliases = [...aliases.values()]
+                if (previous?.speakerLabel === speakerLabel && previous.speakerAliases.length === speakerAliases.length &&
+                    previous.speakerAliases.every((label, index) => label === speakerAliases[index])) continue
+                changes.push({
+                    id: createPresetSpeakerId(presetId, speakerKey), presetId, speakerKey,
+                    speakerLabel, speakerId, platform, speakerAliases,
+                    createdAt: previous?.createdAt ?? now, updatedAt: now
                 })
-                return
-            }
-
-            await database.set('living_memory_preset_speaker', { id }, record)
-        })
-    }
-
-    /** 有平台身份的发言人更新名册；只有键和昵称时补齐缺行。 */
-    async registerMissingPresetSpeakers(
-        presetId: string,
-        speakers: MemorySpeaker[]
-    ) {
-        const candidates = new Map<string, MemorySpeaker>()
-        for (const speaker of speakers) {
-            const speakerKey = speaker.speakerKey.trim()
-            const speakerLabel = speaker.speakerLabel.trim()
-            if (
-                presetId.length > 0 &&
-                speakerKey.length > 0 &&
-                speakerLabel.length > 0 &&
-                !candidates.has(speakerKey)
-            ) {
-                candidates.set(speakerKey, { ...speaker, speakerKey, speakerLabel })
-            }
-        }
-        if (candidates.size === 0) {
-            return
-        }
-
-        await this.transact(async (database) => {
-            const existing = await database.get(
-                'living_memory_preset_speaker',
-                {
-                    presetId,
-                    speakerKey: { $in: [...candidates.keys()] }
-                }
-            )
-            const byKey = new Map(existing.map(row => [row.speakerKey, row]))
-            for (const speaker of candidates.values()) {
-                const { speakerId, platform } = speaker
-                if (!speakerId || !platform) continue
-                const row = byKey.get(speaker.speakerKey)
-                if (row?.speakerId !== speakerId || row.platform !== platform || row.speakerLabel !== speaker.speakerLabel ||
-                    speaker.speakerAliases?.some(alias => !row.speakerAliases?.includes(alias))) {
-                    await reconcilePresetSpeaker(database, { ...speaker, presetId, speakerId, platform })
+                if (previous && previous.speakerLabel !== speakerLabel) {
+                    await database.set('living_memory_user_profile', { presetId, speakerKey }, { speakerLabel })
                 }
             }
-            const missing = [...candidates]
-                .filter(([key, speaker]) => !byKey.has(key) && !(speaker.speakerId && speaker.platform))
-                .map(([speakerKey, { speakerLabel }]) => ({
-                    id: createPresetSpeakerId(presetId, speakerKey),
-                    presetId,
-                    speakerKey,
-                    speakerLabel,
-                    speakerAliases: [speakerLabel],
-                    speakerId: null,
-                    platform: null,
-                    createdAt: new Date(),
-                    updatedAt: new Date()
-                }))
-            if (missing.length > 0) {
-                await database.upsert('living_memory_preset_speaker', missing)
-            }
+            if (changes.length) await database.upsert('living_memory_preset_speaker', changes)
         })
     }
 

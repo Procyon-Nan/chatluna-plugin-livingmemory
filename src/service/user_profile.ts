@@ -120,11 +120,7 @@ export class LivingMemoryUserProfileService {
         )
         const profileGroups: UserProfileGroup[] = []
         for (const [speakerKey, entries] of memoryGroups) {
-            const speaker = speakerByKey.get(speakerKey)
-            if (speaker?.speakerId == null || speaker.platform == null) {
-                trace?.skip(speaker?.speakerLabel ?? speakerKey, entries.length, '缺少平台用户信息')
-                continue
-            }
+            const speaker = speakerByKey.get(speakerKey)!
             profileGroups.push({
                 speakerKey,
                 speakerLabel: speaker.speakerLabel,

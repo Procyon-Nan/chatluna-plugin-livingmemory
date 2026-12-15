@@ -169,18 +169,19 @@ export function toHistoryTranscriptMessages(
     const assistantLabel = resolveScopeAssistantLabel(scope)
     return entries.map((entry) => {
         const assistant = entry.role === 'assistant'
+        const identity = !assistant && entry.platform && entry.userId
+            ? { platform: entry.platform, speakerId: entry.userId }
+            : undefined
         const result = createLivingMemoryTranscriptMessageResult({
             role: entry.role,
-            speakerKey: !assistant && entry.userId !== undefined
-                ? createSpeakerKey(entry.platform, entry.userId)
-                : undefined,
+            speakerKey: identity && createSpeakerKey(identity.platform, identity.speakerId),
             speakerLabel: entry.name?.trim() || (assistant ? assistantLabel : entry.userId || '未知用户'),
             content: observedMessageText(entry, assistantLabel),
             createdAt: entry.timestamp,
             stripSpeakerPrefix: false
         })
         if (result.message === null) throw new Error(`聊天消息转写失败：${entry.messageId} / ${result.reason}`)
-        if (!assistant && entry.userId) result.message.identity = { platform: entry.platform, speakerId: entry.userId }
+        if (identity) result.message.identity = identity
         return result.message
     })
 }

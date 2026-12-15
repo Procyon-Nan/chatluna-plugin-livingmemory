@@ -11,6 +11,7 @@ import { LivingMemoryMemoryProviders } from './service/app/memory_providers.ts'
 import { registerLivingMemoryTools } from './service/memory/tools/index.ts'
 import { defineLivingMemoryTables, dropLegacyJobTable } from './service/persistence/tables.ts'
 import { LivingMemoryRepository } from './service/persistence/repository.ts'
+import { migrateSpeakerIdentities } from './service/persistence/speaker_migration.ts'
 import { migrateLegacySources } from './service/persistence/source_migration.ts'
 import { activePresetOf, routeSettings } from './routing.ts'
 import { LivingMemoryChatHistory } from './service/chat_history.ts'
@@ -293,6 +294,7 @@ export default class LivingmemoryService extends Service {
      */
     async start(): Promise<Disposable> {
         await migrateLegacySources(this.ctx)
+        await migrateSpeakerIdentities(this.ctx)
         await dropLegacyJobTable(this.ctx)
         const disposer = this.register()
         const stopMaintenance = this.maintenance.schedule()

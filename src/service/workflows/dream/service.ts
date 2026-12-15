@@ -33,7 +33,6 @@ type DreamRepository = MemoryIdSource & Pick<
 
 type DreamMutations = Pick<
     LivingMemoryMutationService,
-    | 'ensurePresetSpeakersCoverage'
     | 'updateActiveMemory'
     | 'mergeActiveMemories'
     | 'splitActiveMemory'
@@ -126,7 +125,7 @@ export class LivingMemoryDreamService {
                     await this.presetPersona.resolveOrGenerateCardText(presetId)
                 signal?.throwIfAborted()
                 const speakers =
-                    await this.mutations.ensurePresetSpeakersCoverage(presetId)
+                    await this.repository.listPresetSpeakers(presetId)
                 signal?.throwIfAborted()
                 const tools = createDreamSessionTools({
                     presetId,

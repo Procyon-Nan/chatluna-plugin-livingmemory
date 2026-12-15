@@ -1,8 +1,11 @@
+import { createSpeakerKey } from '../src/service/memory/speaker_identity.ts'
 import assert from 'node:assert/strict'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 import { LivingMemoryMutationService } from '../src/service/app/mutation_service.ts'
 import type { LivingMemoryPresetExportV5 } from '../src/contracts/memory.ts'
 import { logger } from './workflow-test-utils.ts'
+
+const stableKey = createSpeakerKey('onebot', 'user-1')
 
 const indexSink = {
     applyMutation: async () => {},
@@ -106,7 +109,7 @@ it('preserves v1 memory contents and makes unresolved sources global on import',
 
         const exported = await repository.exportPresetData('preset-1')
         assert.deepEqual(exported.entries, file.entries.map(({ sourceLabel, ...entry }) => ({
-            ...entry, sourceConversationId: null
+            ...entry, speakerKeys: entry.speakerKeys.map(() => stableKey), sourceConversationId: null
         })))
     })
 })
@@ -116,10 +119,10 @@ it('keeps archived entries out of the active speaker index', async () => {
         const mutations = mutationsOf(repository as never)
         await mutations.importPreset('preset-1', v1Export('preset-1'))
 
-        const links = await repository.listActiveMemorySpeakerLinks('preset-1', [
-            'speaker-a'
-        ])
-        assert.deepEqual(links, [{ speakerKey: 'speaker-a', memoryId: 'memory-1' }])
+        const links = await repository.listActiveMemorySpeakerLinks('preset-1', [stableKey, 'speaker-a'])
+        assert.deepEqual(links, [{ speakerKey: stableKey, memoryId: 'memory-1' }])
+        const [profile] = await repository.listUserProfilesByPreset('preset-1')
+        assert.equal(profile.speakerKey, stableKey)
     })
 })
 

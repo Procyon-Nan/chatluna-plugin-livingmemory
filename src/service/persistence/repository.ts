@@ -12,7 +12,6 @@ import type {
     MemorySourceMessage,
     MemoryUpdatePatch,
     MemorySpeaker,
-    PresetSpeakerInput,
     PresetSpeakerRecord,
     UserProfileInput,
     UserProfileRecord
@@ -34,10 +33,6 @@ import {
     type PresetPersonaWriteInput,
     LivingMemoryPresetPersonaRepository
 } from './preset_personas.ts'
-import {
-    reconcilePresetSpeaker,
-    resolvePresetSpeakerIdentity
-} from './speaker_reconciliation.ts'
 import type { LivingMemoryTransaction } from './types.ts'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 
@@ -124,10 +119,6 @@ export class LivingMemoryRepository
 
     listDreamEntriesByPreset(presetId: string) {
         return this.entries.listDreamEntriesByPreset(presetId)
-    }
-
-    listActiveMemorySpeakerKeys(presetId: string): Promise<string[]> {
-        return this.entries.listActiveMemorySpeakerKeys(presetId)
     }
 
     listActiveMemorySpeakerLinks(presetId: string, speakerKeys: string[]) {
@@ -281,28 +272,8 @@ export class LivingMemoryRepository
         return this.userProfiles.listPresetSpeakers(presetId, speakerKeys)
     }
 
-    upsertPresetSpeaker(input: PresetSpeakerInput): Promise<void> {
-        return this.userProfiles.upsertPresetSpeaker(input)
-    }
-
-    registerMissingPresetSpeakers(
-        presetId: string,
-        speakers: MemorySpeaker[]
-    ): Promise<void> {
-        return this.userProfiles.registerMissingPresetSpeakers(
-            presetId,
-            speakers
-        )
-    }
-
-    async reconcilePresetSpeaker(input: PresetSpeakerInput): Promise<void> {
-        const identity = resolvePresetSpeakerIdentity(input)
-        if (identity == null) {
-            return
-        }
-        await this.runTransaction((database) =>
-            reconcilePresetSpeaker(database, identity)
-        )
+    registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {
+        return this.userProfiles.registerSpeakers(presetId, speakers)
     }
 
     listUserProfilesByPreset(presetId: string): Promise<UserProfileRecord[]> {
@@ -349,6 +320,7 @@ export class LivingMemoryRepository
 
     async clearAllByPreset(presetId: string) {
         await this.runTransaction(async (database) => {
+            await database.remove('living_memory_identity_backup', { id: 'preset:' + presetId })
             await database.remove('living_memory_preset_persona', { presetId })
             await database.remove('living_memory_entry', { presetId })
             await database.remove('living_memory_entry_speaker', { presetId })

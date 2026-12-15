@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { dropLegacyJobTable } from '../src/service/persistence/tables.ts'
 import assert from 'node:assert/strict'
 import type { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
-import { withLivingMemoryRepository } from './persistence-test-utils.ts'
+import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 
 const createPresetData = async (
     repository: LivingMemoryRepository,
@@ -18,16 +18,12 @@ const createPresetData = async (
             type: 'fact',
             content: `${presetId} memory`
         },
-        [`${presetId}-speaker`]
+        [testSpeaker(presetId).speakerKey]
     )
     await repository.upsertSnapshot(scope, `${presetId} query`, [])
-    await repository.upsertPresetSpeaker({
-        presetId,
-        speakerKey: `${presetId}-speaker`,
-        speakerLabel: `${presetId} speaker`
-    })
+    await repository.registerSpeakers(presetId, [testSpeaker(presetId)])
     await repository.replaceUserProfile(presetId, {
-        speakerKey: `${presetId}-speaker`,
+        speakerKey: testSpeaker(presetId).speakerKey,
         speakerLabel: `${presetId} speaker`,
         content: `${presetId} profile`,
         sourceMemoryIds: []

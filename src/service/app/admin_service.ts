@@ -129,8 +129,8 @@ export class LivingMemoryAdminService {
         ])
         const byKey = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
         return filterUserProfileList(profiles.map(profile => {
-            const speaker = byKey.get(profile.speakerKey)
-            return { ...profile, speakerId: speaker?.speakerId ?? null, platform: speaker?.platform ?? null }
+            const { speakerId, platform } = byKey.get(profile.speakerKey)!
+            return { ...profile, speakerId, platform }
         }), query)
     }
 

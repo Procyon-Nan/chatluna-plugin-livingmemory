@@ -170,6 +170,11 @@ export function defineLivingMemoryTables(ctx: Context) {
     }
   )
 
+  ctx.model.extend('living_memory_identity_backup', {
+    id: 'string(262)',
+    data: 'text'
+  }, { primary: 'id' })
+
   // 每个预设缓存一张人设卡片，按 presetId 读取。
   ctx.model.extend(
     'living_memory_preset_persona',
@@ -210,6 +215,7 @@ declare module '@cordisjs/plugin-database' {
     living_memory_entry_speaker: import('./types.ts').LivingMemoryEntrySpeakerRecord
     living_memory_user_profile: import('../../contracts/memory.ts').UserProfileRecord
     living_memory_preset_speaker: import('./types.ts').PresetSpeakerTableRecord
+    living_memory_identity_backup: { id: string; data: string }
     living_memory_preset_persona: import('../../contracts/memory.ts').PresetPersonaRecord
   }
 }

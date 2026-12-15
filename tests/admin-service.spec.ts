@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { withLivingMemoryRepository } from './persistence-test-utils.ts'
+import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 import { LivingMemoryAdminService } from '../src/service/app/admin_service.ts'
 import type { LivingMemoryAdminDeps } from '../src/service/app/admin_service.ts'
 import type { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
@@ -61,11 +61,7 @@ it('merges the preset catalog with the presets that still hold data', async () =
 
 it('lists a preset that only kept speaker rows', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
-        await repository.upsertPresetSpeaker({
-            presetId: 'speakers-only',
-            speakerKey: 'speaker-1',
-            speakerLabel: '某个用户'
-        })
+        await repository.registerSpeakers('speakers-only', [testSpeaker('某个用户')])
         const admin = adminOf(repository)
         assert.deepEqual(await admin.listPresetIds(), ['speakers-only'])
     })

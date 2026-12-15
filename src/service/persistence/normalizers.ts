@@ -44,11 +44,6 @@ export const normalizeUserProfileRecord = (
     content: record.content.trim()
 })
 
-export const normalizeOptionalString = (value: string | null | undefined) => {
-    const normalized = value?.trim()
-    return normalized?.length ? normalized : null
-}
-
 export const createPresetSpeakerId = (presetId: string, speakerKey: string) => {
     return createHash('sha256')
         .update(`${presetId}\u0000${speakerKey}`)
@@ -94,7 +89,7 @@ export const normalizePresetSpeakerRecord = (
         speakerKey: record.speakerKey.trim(),
         speakerLabel: record.speakerLabel.trim(),
         speakerAliases: [...new Set(speakerAliases)],
-        speakerId: normalizeOptionalString(record.speakerId),
-        platform: normalizeOptionalString(record.platform)
+        speakerId: record.speakerId!,
+        platform: record.platform!
     }
 }

@@ -17,14 +17,10 @@ import {
 } from '../src/service/app/mutation_service.ts'
 import { createCapturedLogger, logger } from './workflow-test-utils.ts'
 import {
-    createSyntheticSpeakerLabel,
-    createSpeakerKey
-} from '../src/service/memory/speaker_identity.ts'
-import {
     LivingMemoryFactsCommittedError,
     LivingMemoryVectorIndexError
 } from '../src/service/vector_index/errors.ts'
-import { withLivingMemoryRepository } from './persistence-test-utils.ts'
+import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 import type { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
 import { createDreamSessionTools } from '../src/service/workflows/dream/session/tools.ts'
 import {
@@ -175,10 +171,9 @@ for (const indexFailure of [false, true]) {
                 sink,
                 logger
             )
-            await repository.registerMissingPresetSpeakers(presetId, [
-                { speakerKey: 'alice', speakerLabel: 'Alice' },
-                { speakerKey: 'bob', speakerLabel: 'Bob' }
-            ])
+            const users = [testSpeaker('Alice'), testSpeaker('Bob')]
+            const keys = users.map(user => user.speakerKey).sort()
+            await repository.registerSpeakers(presetId, users)
             const [source] = await repository.appendMemories(
                 scope,
                 [
@@ -192,7 +187,7 @@ for (const indexFailure of [false, true]) {
                     {
                         ...sessionMemory,
                         type: 'fact',
-                        speakerKeys: ['alice', 'bob']
+                        speakerKeys: keys
                     }
                 ]
             )
@@ -243,7 +238,7 @@ for (const indexFailure of [false, true]) {
             }
             assert.deepEqual(
                 children.map((entry) => entry.speakerKeys[0]).sort(),
-                ['alice', 'bob']
+                keys
             )
             const links = await ctx.database.get(
                 'living_memory_entry_speaker',
@@ -881,96 +876,19 @@ it('splits bulk deletions into fixed-size batches', async () => {
     })
 })
 
-it('registers caller-provided speaker keys before create and update commit', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const sink = new MemoryIndexSinkStub()
-        const mutations = new LivingMemoryMutationService(
-            repository,
-            sink,
-            logger
-        )
-        const memory = await mutations.createMemory(
-            scope,
-            { type: 'fact', content: 'manual memory' },
-            ['caller-key']
-        )
-        assert.equal(
-            (await repository.listPresetSpeakers(presetId)).find(
-                (speaker) => speaker.speakerKey === 'caller-key'
-            )?.speakerLabel,
-            'user:caller-k'
-        )
-
-        await mutations.updateMemory(memory.id, {
-            speakerKeys: ['patched-key']
-        })
-        assert.equal(
-            (await repository.listPresetSpeakers(presetId)).find(
-                (speaker) => speaker.speakerKey === 'patched-key'
-            )?.speakerLabel,
-            'user:patched-'
-        )
-    })
-})
-
-it('registers scope-derived default speaker keys on create', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const sink = new MemoryIndexSinkStub()
-        const mutations = new LivingMemoryMutationService(
-            repository,
-            sink,
-            logger
-        )
-        await mutations.createMemory(
-            { ...scope, platform: 'onebot', userId: 'user-9' },
-            { type: 'fact', content: 'scope attributed memory' }
-        )
-        const derivedKey = createSpeakerKey('onebot', 'user-9')
-        assert.equal(
-            (await repository.listPresetSpeakers(presetId)).find(
-                (speaker) => speaker.speakerKey === derivedKey
-            )?.speakerLabel,
-            createSyntheticSpeakerLabel(derivedKey)
-        )
-    })
-})
-
-it('backfills registry rows for active memory keys missing rows on Dream coverage', async () => {
-    // issue #6 回归：历史记忆键缺注册行时 Dream 渲染会崩，coverage 在
-    // 预设级队列内重读活跃键并以合成标签补齐缺失行。
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const sink = new MemoryIndexSinkStub()
-        const mutations = new LivingMemoryMutationService(
-            repository,
-            sink,
-            logger
-        )
-        await repository.createMemory(
-            scope,
-            {
-                type: 'fact',
-                content: 'memory without registry row',
-                keywords: [],
-                summary: '',
-                sentiment: '',
-                importance: 0.5
-            },
-            ['orphan-key']
-        )
-
-        const speakers = await mutations.ensurePresetSpeakersCoverage(presetId)
-
-        assert.equal(
-            speakers.find((speaker) => speaker.speakerKey === 'orphan-key')
-                ?.speakerLabel,
-            createSyntheticSpeakerLabel('orphan-key')
-        )
-        assert.equal(
-            (await mutations.ensurePresetSpeakersCoverage(presetId)).filter(
-                (speaker) => speaker.speakerKey === 'orphan-key'
-            ).length,
-            1
-        )
+it('rejects unknown speaker keys before creating or updating a memory', async () => {
+    await withLivingMemoryRepository(async (_, repository) => {
+        const mutations = new LivingMemoryMutationService(repository, new MemoryIndexSinkStub(), logger)
+        const item = { type: 'fact' as const, content: 'manual memory' }
+        await assert.rejects(mutations.createMemory(scope, item, ['unknown']), /未注册/)
+        assert.deepEqual(await repository.listEntriesByPreset(presetId), [])
+        const memory = await mutations.createMemory(scope, item, [])
+        await assert.rejects(mutations.updateMemory(memory.id, { speakerKeys: ['unknown'] }), /未注册/)
+        assert.deepEqual(await repository.listPresetSpeakers(presetId), [])
+        const user = testSpeaker('Alice')
+        await repository.registerSpeakers(presetId, [user])
+        const saved = await mutations.createMemory({ ...scope, platform: user.platform, userId: user.speakerId }, item)
+        assert.deepEqual(saved.speakerKeys, [user.speakerKey])
     })
 })
 

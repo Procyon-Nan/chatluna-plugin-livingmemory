@@ -76,7 +76,7 @@ export const filterUserProfileList = (
 ): PageResult<UserProfileListItem> => {
     const keyword = query.keyword?.trim().toLowerCase()
     const matches = keyword ? items.filter(profile =>
-        profile.speakerLabel.toLowerCase().includes(keyword) || profile.speakerId?.toLowerCase().includes(keyword)
+        profile.speakerLabel.toLowerCase().includes(keyword) || profile.speakerId.toLowerCase().includes(keyword)
     ) : items
     const sorted = matches.toSorted((left, right) =>
         +right.updatedAt - +left.updatedAt || left.speakerLabel.localeCompare(right.speakerLabel)

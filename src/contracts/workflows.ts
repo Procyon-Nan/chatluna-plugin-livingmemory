@@ -13,7 +13,6 @@ import type {
     SnapshotScope,
     MemorySourceMessage,
     MemorySpeaker,
-    PresetSpeakerInput,
     PresetSpeakerRecord,
     UserProfileInput,
     UserProfileRecord
@@ -217,7 +216,6 @@ export interface UserProfileMemoryRepository {
 
 export interface UserProfileRepository {
     listPresetSpeakers(presetId: string, speakerKeys?: string[]): Promise<PresetSpeakerRecord[]>
-    upsertPresetSpeaker(input: PresetSpeakerInput): Promise<void>
     listUserProfilesByPreset(presetId: string): Promise<UserProfileRecord[]>
     /** 按请求的发言人顺序返回画像，每人只取与写入目标一致的规范行。 */
     listUserProfilesBySpeakerKeys(

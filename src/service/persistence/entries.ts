@@ -154,14 +154,6 @@ export class LivingMemoryEntryRepository {
         )
     }
 
-    async listActiveMemorySpeakerKeys(presetId: string): Promise<string[]> {
-        const rows = await this.database
-            .select('living_memory_entry_speaker', { presetId })
-            .groupBy('speakerKey')
-            .execute(['speakerKey'])
-        return rows.map((row) => row.speakerKey).sort()
-    }
-
     async listActiveMemorySpeakerLinks(
         presetId: string,
         speakerKeys: string[]

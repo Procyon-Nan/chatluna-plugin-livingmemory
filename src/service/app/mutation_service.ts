@@ -7,8 +7,7 @@ import type {
     MemoryMutationInput,
     MemoryUpdatePatch,
     MemoryScope,
-    MemorySourceMessage,
-    PresetSpeakerRecord
+    MemorySourceMessage
 } from '../../contracts/memory.ts'
 import type {
     MemoryIndexMutationBatch,
@@ -23,7 +22,7 @@ import type {
 import type { LivingMemoryRepository } from '../persistence/repository.ts'
 import { DEFAULT_MEMORY_IMPORTANCE } from '../memory/entry_fields.ts'
 import {
-    createSyntheticSpeakerLabel,
+    normalizeSpeakerKeys,
     resolveScopeSpeakerKeys
 } from '../memory/speaker_identity.ts'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
@@ -33,8 +32,7 @@ import { LivingMemoryFactsCommittedError, withIndexWarning } from '../vector_ind
 type MemoryFactRepository = Pick<
     LivingMemoryRepository,
     | 'appendMemories'
-    | 'registerMissingPresetSpeakers'
-    | 'listActiveMemorySpeakerKeys'
+    | 'registerSpeakers'
     | 'listPresetSpeakers'
     | 'getEntryById'
     | 'getEntriesByPresetAndIds'
@@ -65,40 +63,6 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         private readonly logger: Pick<Logger, 'warn'>
     ) {}
 
-    /**
-     * Dream 前置补齐：活跃记忆上的缺行键以合成标签补注册。必须在预设级
-     * 队列内重读活跃键——队列外读到的键可能已被同预设清空删除，按陈旧
-     * 键补行会在清空后的预设上留下孤儿注册行，listDistinctPresetIds 会
-     * 把它重新列为存量预设。
-     */
-    async ensurePresetSpeakersCoverage(
-        presetId: string
-    ): Promise<PresetSpeakerRecord[]> {
-        return this.runPresetMutation(presetId, async () => {
-            const [activeKeys, registered] = await Promise.all([
-                this.repository.listActiveMemorySpeakerKeys(presetId),
-                this.repository.listPresetSpeakers(presetId)
-            ])
-            const registeredKeys = new Set(
-                registered.map((speaker) => speaker.speakerKey)
-            )
-            const missing = activeKeys
-                .filter((speakerKey) => !registeredKeys.has(speakerKey))
-                .map((speakerKey) => ({
-                    speakerKey,
-                    speakerLabel: createSyntheticSpeakerLabel(speakerKey)
-                }))
-            if (missing.length === 0) {
-                return registered
-            }
-            await this.repository.registerMissingPresetSpeakers(
-                presetId,
-                missing
-            )
-            return this.repository.listPresetSpeakers(presetId)
-        })
-    }
-
     async appendExtractedMemories(
         scope: MemoryScope,
         sourceOriginMessages: MemorySourceMessage[],
@@ -106,18 +70,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         windowSpeakers: ExtractionPayload['speakers']
     ) {
         return this.runPresetMutation(scope.presetId, async () => {
-            // 铸键不变量：窗口说话人的注册与记忆追加必须在同一预设级队列
-            // 操作内完成——注册若在队列外先行提交，同预设清空可插入两步
-            // 之间，清掉注册行后再追加记忆，缺行崩溃面回归。两步仍分属
-            // 两个事务：注册行先行而记忆未落的中间态是无害闲置行（工程
-            // 约束 8）；注册失败时记忆尚未落库，fail-streak 重试不会重复
-            // 写记忆。
-            if (windowSpeakers.length > 0) {
-                await this.repository.registerMissingPresetSpeakers(
-                    scope.presetId,
-                    windowSpeakers
-                )
-            }
+            await this.repository.registerSpeakers(scope.presetId, windowSpeakers)
             const records = await this.repository.appendMemories(
                 scope,
                 sourceOriginMessages,
@@ -143,14 +96,9 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
             // 仅交互式写入预检；appendExtractedMemories 的提取窗口
             // 过期即失，宁可落库后进入 dirty 由对账修复，也不能丢轮次。
             this.vectorIndex.assertPresetReady(scope.presetId)
-            // 显式键优先，省略时沿用仓储侧同一条 scope 推导规则，注册
-            // 与落库共用一组键。
             const effectiveSpeakerKeys =
                 speakerKeys ?? resolveScopeSpeakerKeys(scope)
-            await this.registerCallerSpeakerKeys(
-                scope.presetId,
-                effectiveSpeakerKeys
-            )
+            await this.requireSpeakers(scope.presetId, effectiveSpeakerKeys)
             const record = await this.repository.createMemory(
                 scope,
                 input,
@@ -172,9 +120,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         }
         return this.runPresetMutation(current.presetId, async () => {
             this.vectorIndex.assertPresetReady(current.presetId)
-            // 队列外读到的条目可能已被同预设清空/删除：进队列后重读确认，
-            // 否则会为已不存在的目标补注册行，清空后的预设因孤儿注册行
-            // 被 listDistinctPresetIds 重新列为存量。
+            // 等待期间目标可被删除，入队后重新读取。
             const latest = await this.repository.getEntryById(id)
             if (latest === undefined) {
                 return null
@@ -208,10 +154,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         current: MemoryEntryRecord,
         patch: MemoryUpdatePatch
     ) {
-        await this.registerCallerSpeakerKeys(
-            current.presetId,
-            patch.speakerKeys
-        )
+        await this.requireSpeakers(current.presetId, patch.speakerKeys)
         const result = await this.repository.updateMemory(current.id, patch)
         if (result === null) {
             return null
@@ -229,26 +172,13 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         return result
     }
 
-    /**
-     * 铸键不变量：create/update 落库的键（显式传入或 scope 默认推导）不
-     * 经过提取窗口映射，RPC 面只有键没有昵称，落库前以合成标签补齐缺失
-     * 行。与记忆写入同在预设级队列操作内、分属两个事务，依据同
-     * appendExtractedMemories。
-     */
-    private async registerCallerSpeakerKeys(
-        presetId: string,
-        speakerKeys: readonly string[] | undefined
-    ) {
-        if (speakerKeys == null || speakerKeys.length === 0) {
-            return
-        }
-        await this.repository.registerMissingPresetSpeakers(
-            presetId,
-            speakerKeys.map((speakerKey) => ({
-                speakerKey,
-                speakerLabel: createSyntheticSpeakerLabel(speakerKey)
-            }))
-        )
+    private async requireSpeakers(presetId: string, speakerKeys?: string[]) {
+        const keys = normalizeSpeakerKeys(speakerKeys)
+        if (!keys.length) return
+        const speakers = await this.repository.listPresetSpeakers(presetId, keys)
+        const known = new Set(speakers.map(speaker => speaker.speakerKey))
+        const missing = keys.filter(key => !known.has(key))
+        if (missing.length) throw new MemoryInputError('未注册的关联用户：' + missing.join('、'))
     }
 
     async archiveActiveMemories(presetId: string, ids: string[]) {
@@ -305,7 +235,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
             ) {
                 throw missingMemory(sourceMemoryId)
             }
-            await this.registerCallerSpeakerKeys(
+            await this.requireSpeakers(
                 presetId,
                 memories.flatMap((memory) => memory.speakerKeys)
             )
@@ -348,7 +278,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
                     throw missingMemory(id)
                 }
             }
-            await this.registerCallerSpeakerKeys(presetId, memory.speakerKeys)
+            await this.requireSpeakers(presetId, memory.speakerKeys)
             const result = await this.repository.mergeMemories(
                 presetId,
                 sourceMemoryIds,

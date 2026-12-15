@@ -9,7 +9,7 @@ export class LivingMemoryMessageFormatter {
     ): ExtractionPayload {
         const speakers = new Map<string, MemorySpeaker>()
         for (const { role, speakerKey, speakerLabel, identity } of messages) {
-            if (role !== 'user' || !speakerKey) continue
+            if (role !== 'user' || !speakerKey || !identity) continue
             const previous = speakers.get(speakerKey)
             const aliases = previous?.speakerAliases ?? []
             if (previous && previous.speakerLabel !== speakerLabel && !aliases.includes(previous.speakerLabel)) {

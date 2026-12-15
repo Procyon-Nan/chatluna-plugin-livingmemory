@@ -10,7 +10,7 @@ import { LivingMemoryChatHistory } from '../src/service/chat_history.ts'
 import { FrameworkHistoryFixture, historyMessage } from './chat-history-test-utils.ts'
 import type { Schema } from '@chatluna/schema'
 import type { LivingMemoryEntriesSnapshot, LivingMemoryProfilesSnapshot } from '../src/contracts/webui.ts'
-import { withLivingMemoryRepository } from './persistence-test-utils.ts'
+import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 import { livingMemoryWebUI } from '../src/service/app/webui.ts'
 import { LivingMemoryAdminService } from '../src/service/app/admin_service.ts'
 import type { LivingMemoryAdminDeps } from '../src/service/app/admin_service.ts'
@@ -195,12 +195,14 @@ it('projects entries with their facets and total', async () => {
 })
 
 it('creates the first memory in a preset and reads edited fields back from the list', async () => {
-    await withWebUI(async (_ctx, _repository, ui) => {
+    await withWebUI(async (_ctx, repository, ui) => {
         const presetId = 'new-preset'
+        const user = testSpeaker('Alice')
+        await repository.registerSpeakers(presetId, [user])
         const memory = {
             type: 'fact', status: 'archived',
             content: '周五聚餐', summary: '聚餐安排', sentiment: '期待',
-            importance: 0, keywords: ['晚餐'], speakerKeys: ['alice']
+            importance: 0, keywords: ['晚餐'], speakerKeys: [user.speakerKey]
         }
         const { id } = await ui.call('livingmemory.create', { presetId, ...memory }) as { id: string }
         const read = async () => (await ui.read('livingmemory.entries', {
@@ -227,9 +229,10 @@ it('creates the first memory in a preset and reads edited fields back from the l
 
 it('offers registered speakers in the selected preset even without a profile', async () => {
     await withWebUI(async (_ctx, repository, ui) => {
-        const alice = { speakerKey: 'alice', speakerLabel: '爱丽丝' }
-        await repository.upsertPresetSpeaker({ presetId: 'preset-1', ...alice })
-        await repository.upsertPresetSpeaker({ presetId: 'preset-2', speakerKey: 'bob', speakerLabel: '鲍勃' })
+        const { speakerKey, speakerLabel } = testSpeaker('爱丽丝')
+        const alice = { speakerKey, speakerLabel }
+        await repository.registerSpeakers('preset-1', [testSpeaker('爱丽丝')])
+        await repository.registerSpeakers('preset-2', [testSpeaker('鲍勃')])
 
         assert.deepEqual(await ui.read('livingmemory.speakers', { presetId: 'preset-1' }), [alice])
     })
@@ -238,9 +241,11 @@ it('offers registered speakers in the selected preset even without a profile', a
 it('projects a profile with its source memory count', async () => {
     await withWebUI(async (ctx, repository, ui) => {
         const memory = await seed(ctx, repository, '用户喜欢喝咖啡')
+        const speaker = testSpeaker('小明')
+        await repository.registerSpeakers('preset-1', [speaker])
         await repository.replaceUserProfile('preset-1', {
-            speakerKey: 'speaker-1',
-            speakerLabel: '小明',
+            speakerKey: speaker.speakerKey,
+            speakerLabel: speaker.speakerLabel,
             content: '喜欢咖啡',
             sourceMemoryIds: [memory.id]
         })
@@ -278,16 +283,15 @@ it('expands only the profile’s surviving sources in saved order within its pre
 it('searches profile names and platform IDs within the selected preset before pagination', async () => {
     await withWebUI(async (_ctx, repository, ui) => {
         for (const [presetId, names] of Object.entries({ A: ['Alice', 'Alina', 'Bob'], B: ['Alison'] })) {
-            for (const name of names) {
+            const speakers = names.map(name => testSpeaker(name, ['Alice', 'Alison'].includes(name) ? '0012345' : name))
+            await repository.registerSpeakers(presetId, speakers)
+            for (const { speakerKey, speakerLabel } of speakers) {
                 await repository.replaceUserProfile(presetId, {
-                    speakerKey: name, speakerLabel: name, content: name, sourceMemoryIds: []
+                    speakerKey, speakerLabel, content: speakerLabel, sourceMemoryIds: []
                 })
             }
         }
         const names: string[] = []
-        for (const [presetId, speakerKey] of [['A', 'Alice'], ['B', 'Alison']] as const) {
-            await repository.upsertPresetSpeaker({ presetId, speakerKey, speakerLabel: speakerKey, speakerId: '0012345', platform: 'onebot' })
-        }
         for (const page of [1, 2]) {
             const result = await ui.read('livingmemory.profiles', { presetId: 'A', keyword: ' ALI ', pageSize: 1, page }) as LivingMemoryProfilesSnapshot
             assert.equal(result.total, 2)
@@ -351,9 +355,11 @@ it('selects matching memories and permanently deletes only archived entries from
 
 it('overwrites a profile with the edited text', async () => {
     await withWebUI(async (ctx, repository, ui) => {
+        const speaker = testSpeaker('小明')
+        await repository.registerSpeakers('preset-1', [speaker])
         await repository.replaceUserProfile('preset-1', {
-            speakerKey: 'speaker-1',
-            speakerLabel: '小明',
+            speakerKey: speaker.speakerKey,
+            speakerLabel: speaker.speakerLabel,
             content: '旧内容',
             sourceMemoryIds: []
         })

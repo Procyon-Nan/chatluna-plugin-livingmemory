@@ -63,8 +63,8 @@ export interface LivingMemoryProfileView {
     id: string
     speakerKey: string
     speakerLabel: string
-    speakerId: string | null
-    platform: string | null
+    speakerId: string
+    platform: string
     content: string
     sourceMemoryCount: number
     updatedAt: number

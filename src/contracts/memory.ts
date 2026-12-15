@@ -156,21 +156,17 @@ export interface PresetSpeakerRecord {
   speakerKey: string
   speakerLabel: string
   speakerAliases: string[]
-  speakerId: string | null
-  platform: string | null
+  speakerId: string
+  platform: string
   createdAt: Date
   updatedAt: Date
 }
 
-export interface PresetSpeakerInput {
-  presetId: string
+export interface MemorySpeaker {
   speakerKey: string
   speakerLabel: string
-  speakerId?: string | null
-  platform?: string | null
-}
-
-export interface MemorySpeaker extends Omit<PresetSpeakerInput, 'presetId'> {
+  speakerId: string
+  platform: string
   speakerAliases?: string[]
 }
 

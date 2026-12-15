@@ -1,6 +1,7 @@
+import { migrateSpeakerIdentities } from '../src/service/persistence/speaker_migration.ts'
 import assert from 'node:assert/strict'
 import { createSpeakerKey } from '../src/service/memory/speaker_identity.ts'
-import { withLivingMemoryRepository } from './persistence-test-utils.ts'
+import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 
 it('reads one profile per speaker in request order and writes back to the same row', async () => {
     await withLivingMemoryRepository(async (ctx, repository) => {
@@ -18,188 +19,70 @@ it('reads one profile per speaker in request order and writes back to the same r
     })
 })
 
-it('reconciles nickname-based profiles into one stable user identity', async () => {
-    await withLivingMemoryRepository(async (ctx, repository) => {
-        for (const speakerLabel of ['旧昵称', '新昵称']) {
-            await repository.upsertPresetSpeaker({
-                presetId: 'preset-1',
-                speakerKey: speakerLabel,
-                speakerLabel,
-                speakerId: 'user-1'
-            })
-        }
-
-        await ctx.database.create('living_memory_user_profile', {
-            id: 'profile-old',
-            presetId: 'preset-1',
-            speakerKey: '旧昵称',
-            speakerLabel: '旧昵称',
-            content: '旧画像',
-            sourceMemoryIds: ['memory-old'],
-            createdAt: new Date('2026-07-14T00:00:00.000Z'),
-            updatedAt: new Date('2026-07-14T00:00:00.000Z')
-        })
-        await ctx.database.create('living_memory_user_profile', {
-            id: 'profile-newer',
-            presetId: 'preset-1',
-            speakerKey: '新昵称',
-            speakerLabel: '新昵称',
-            content: '较新的画像',
-            sourceMemoryIds: ['memory-new', 'memory-old'],
-            createdAt: new Date('2026-07-15T00:00:00.000Z'),
-            updatedAt: new Date('2026-07-15T00:00:00.000Z')
-        })
-
-        const stableKey = createSpeakerKey('onebot', 'user-1')
-        await repository.reconcilePresetSpeaker({
-            presetId: 'preset-1',
-            speakerKey: stableKey,
-            speakerLabel: '当前昵称',
-            speakerId: 'user-1',
-            platform: 'onebot'
-        })
-
-        const speakers = await repository.listPresetSpeakers('preset-1')
-        assert.equal(speakers.length, 1)
-        assert.equal(speakers[0].speakerKey, stableKey)
-        assert.equal(speakers[0].speakerLabel, '当前昵称')
-        assert.equal(speakers[0].speakerId, 'user-1')
-        assert.equal(speakers[0].platform, 'onebot')
-        assert.deepEqual(speakers[0].speakerAliases, [
-            '旧昵称',
-            '新昵称',
-            '当前昵称'
-        ])
-
-        const profiles = await repository.listUserProfilesByPreset('preset-1')
-        assert.equal(profiles.length, 1)
-        assert.equal(profiles[0].id, 'profile-newer')
-        assert.equal(profiles[0].speakerKey, stableKey)
-        assert.equal(profiles[0].speakerLabel, '当前昵称')
-        assert.equal(profiles[0].content, '较新的画像')
-        assert.deepEqual(profiles[0].sourceMemoryIds, [
-            'memory-new',
-            'memory-old'
-        ])
-
-        await repository.reconcilePresetSpeaker({
-            presetId: 'preset-1',
-            speakerKey: stableKey,
-            speakerLabel: '再次改名',
-            speakerId: 'user-1',
-            platform: 'onebot'
-        })
-        const renamedProfiles =
-            await repository.listUserProfilesByPreset('preset-1')
-        assert.equal(renamedProfiles.length, 1)
-        assert.equal(renamedProfiles[0].id, 'profile-newer')
-        assert.equal(renamedProfiles[0].speakerLabel, '再次改名')
-        assert.deepEqual(
-            (await repository.listPresetSpeakers('preset-1'))[0].speakerAliases,
-            ['旧昵称', '新昵称', '当前昵称', '再次改名']
-        )
-
-        await repository.updateUserProfileContent(
-            renamedProfiles[0].id,
-            '手工编辑后的画像'
-        )
-        const edited = await repository.listUserProfilesByPreset('preset-1')
-        assert.equal(edited[0].content, '手工编辑后的画像')
-        assert.deepEqual(edited[0].sourceMemoryIds, [
-            'memory-new',
-            'memory-old'
-        ])
-
-        await repository.replaceUserProfile('preset-1', {
-            speakerKey: stableKey,
-            speakerLabel: '再次改名',
-            content: 'Dream 重新生成的画像',
-            sourceMemoryIds: ['memory-dream']
-        })
-        const regenerated =
-            await repository.listUserProfilesByPreset('preset-1')
-        assert.equal(regenerated[0].content, 'Dream 重新生成的画像')
-        assert.deepEqual(regenerated[0].sourceMemoryIds, ['memory-dream'])
-    })
-})
-
-it('keeps users with the same nickname separate by stable identity', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        for (const speakerId of ['user-1', 'user-2']) {
-            await repository.reconcilePresetSpeaker({
-                presetId: 'preset-1',
-                speakerKey: createSpeakerKey('onebot', speakerId),
-                speakerLabel: '相同昵称',
-                speakerId,
-                platform: 'onebot'
-            })
-        }
-
-        const speakers = await repository.listPresetSpeakers('preset-1')
-        assert.equal(speakers.length, 2)
-        assert.notEqual(speakers[0].speakerKey, speakers[1].speakerKey)
-    })
-})
-
-it('registers only missing preset speakers without touching existing rows', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const stableKey = createSpeakerKey('onebot', 'user-1')
-        await repository.upsertPresetSpeaker({
-            presetId: 'preset-1',
-            speakerKey: stableKey,
-            speakerLabel: '已注册昵称',
-            speakerId: 'user-1',
-            platform: 'onebot'
-        })
-
-        const orphanKey = createSpeakerKey('onebot', 'user-2')
-        await repository.registerMissingPresetSpeakers('preset-1', [
-            { speakerKey: stableKey, speakerLabel: '窗口新昵称' },
-            { speakerKey: orphanKey, speakerLabel: '旁观者昵称' },
-            { speakerKey: '   ', speakerLabel: '无效输入' },
-            { speakerKey: 'dup-key', speakerLabel: '先到者' },
-            { speakerKey: 'dup-key', speakerLabel: '后到者' }
-        ])
-
-        const speakers = await repository.listPresetSpeakers('preset-1')
-        assert.equal(speakers.length, 3)
-
-        const existing = speakers.find(
-            (speaker) => speaker.speakerKey === stableKey
-        )
-        assert.equal(existing?.speakerLabel, '已注册昵称')
-        assert.equal(existing?.speakerId, 'user-1')
-
-        const orphan = speakers.find(
-            (speaker) => speaker.speakerKey === orphanKey
-        )
-        assert.equal(orphan?.speakerLabel, '旁观者昵称')
-        assert.equal(orphan?.speakerId, null)
-        assert.equal(orphan?.platform, null)
-
-        const duplicated = speakers.find(
-            (speaker) => speaker.speakerKey === 'dup-key'
-        )
-        assert.equal(duplicated?.speakerLabel, '先到者')
-
-        // 重复补齐幂等：全量已注册时不产生写入
-        await repository.registerMissingPresetSpeakers('preset-1', [
-            { speakerKey: orphanKey, speakerLabel: '旁观者昵称' }
-        ])
-        assert.equal(
-            (await repository.listPresetSpeakers('preset-1')).length,
-            3
-        )
-    })
-})
-
 it('records platform identities from extraction and preserves earlier nicknames on rename', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const identity = { platform: 'onebot', speakerId: '42', speakerKey: createSpeakerKey('onebot', '42') }
-        await repository.registerMissingPresetSpeakers('p', [{ speakerKey: identity.speakerKey, speakerLabel: '原昵称' }])
-        await repository.registerMissingPresetSpeakers('p', [{ ...identity, speakerLabel: '小林', speakerAliases: ['曾用名'] }])
+        await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '原昵称' }])
+        await repository.replaceUserProfile('p', {
+            speakerKey: identity.speakerKey, speakerLabel: '原昵称', content: '人物画像', sourceMemoryIds: []
+        })
+        await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '小林', speakerAliases: ['曾用名'] }])
         const [speaker] = await repository.listPresetSpeakers('p')
         assert.partialDeepStrictEqual(speaker, { ...identity, speakerLabel: '小林' })
+        const [profile] = await repository.listUserProfilesByPreset('p')
+        assert.equal(profile.speakerLabel, '小林')
+        assert.equal(profile.speakerKey, identity.speakerKey)
         assert.deepEqual(new Set(speaker.speakerAliases), new Set(['原昵称', '曾用名', '小林']))
+    })
+})
+
+it('migrates confirmed keys together and isolates unconfirmed profiles across platforms', async () => {
+    await withLivingMemoryRepository(async (ctx, repo) => {
+        const presetId = 'p'
+        const user = testSpeaker('Alice', '42')
+        const db = ctx.database
+        for (const [key, platform] of [['legacy', 'onebot'], ['unknown', null]] as const) {
+            await db.create('living_memory_preset_speaker', {
+                id: key, presetId, speakerKey: key, speakerLabel: 'Alice', speakerAliases: ['Alice'],
+                speakerId: '42', platform, createdAt: new Date(), updatedAt: new Date()
+            })
+            await repo.replaceUserProfile(presetId, {
+                speakerKey: key, speakerLabel: 'Alice', content: key, sourceMemoryIds: []
+            })
+        }
+        const entry = await repo.createMemory({ presetId, conversationId: '' }, { type: 'fact', content: 'test' }, ['legacy', 'unknown'])
+        await migrateSpeakerIdentities(ctx)
+        await migrateSpeakerIdentities(ctx)
+        const other = testSpeaker('Alice', '42', 'discord')
+        await repo.registerSpeakers(presetId, [other])
+        assert.deepEqual((await repo.getEntryById(entry.id))?.speakerKeys, [user.speakerKey])
+        assert.deepEqual(await repo.listActiveMemorySpeakerLinks(presetId, [user.speakerKey, 'legacy', 'unknown']), [
+            { speakerKey: user.speakerKey, memoryId: entry.id }
+        ])
+        assert.deepEqual(await repo.listUserProfilesBySpeakerKeys(presetId, [other.speakerKey]), [])
+        assert.equal((await repo.listUserProfilesBySpeakerKeys(presetId, [user.speakerKey]))[0].content, 'legacy')
+        const [backup] = await db.get('living_memory_identity_backup', { id: 'preset:p' })
+        assert.equal(JSON.parse(backup.data).profiles.length, 2)
+        await repo.clearAllByPreset(presetId)
+        assert.deepEqual(await db.get('living_memory_identity_backup', { id: 'preset:p' }), [])
+    })
+})
+
+it('isolates a legacy key shared by complete and incomplete identities', async () => {
+    await withLivingMemoryRepository(async (ctx, repo) => {
+        const presetId = 'shared-key'
+        for (const platform of ['onebot', null]) {
+            await ctx.database.create('living_memory_preset_speaker', {
+                id: platform ?? 'unknown', presetId, speakerKey: 'old', speakerLabel: 'Alice',
+                speakerId: '42', platform, createdAt: new Date(), updatedAt: new Date()
+            })
+        }
+        await repo.replaceUserProfile(presetId, {
+            speakerKey: 'old', speakerLabel: 'Alice', content: '旧画像', sourceMemoryIds: []
+        })
+        await migrateSpeakerIdentities(ctx)
+        assert.deepEqual(await repo.listUserProfilesByPreset(presetId), [])
+        const [backup] = await ctx.database.get('living_memory_identity_backup', { id: 'preset:' + presetId })
+        assert.equal(JSON.parse(backup.data).profiles[0].content, '旧画像')
     })
 })
