@@ -57,7 +57,6 @@ livingmemory/
 │   │   │   ├── model_ids.ts   # 模型记忆 ID 的尾号展示、冲突识别与解析
 │   │   │   ├── conversation_sources.ts # 按当前实例的会话路由解析来源及显示名称
 │   │   │   ├── origins/        # 读取与校验记忆的消息来源
-│   │   │   ├── snapshot/       # 召回快照的文本渲染
 │   │   │   └── tools/          # 记忆工具：检索、增删改合并拆分、共用回执与注册入口
 │   │   ├── persistence/        # 表定义、条目/快照/画像/人设仓储与事务；source_migration.ts 匹配迁入记忆的来源会话
 │   │   │   ├── identity.ts    # 按本地账号绑定同步名册、记忆关联与人物画像，导入共用

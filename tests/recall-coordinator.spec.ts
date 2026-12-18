@@ -2,7 +2,7 @@ import { it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { LivingMemoryTranscriptMessage } from '../src/contracts/memory.ts'
 import { LivingMemoryRecallCoordinator } from '../src/service/workflows/recall/coordinator.ts'
-import { createSnapshotItem, logger, scope as baseScope, waitFor } from './workflow-test-utils.ts'
+import { logger, scope as baseScope, waitFor } from './workflow-test-utils.ts'
 import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 
 const delivery = {
@@ -20,13 +20,11 @@ const chatHistory: LivingMemoryTranscriptMessage[] = [
 it('clears a shared snapshot after pending recall without touching the private snapshot', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const shared = { presetId: scope.presetId, conversationId: null }
-        await repository.upsertSnapshot(scope, '', [createSnapshotItem('private')])
+        await repository.saveSnapshot(scope, 'private')
         const gate = Promise.withResolvers<void>()
         const coordinator = new LivingMemoryRecallCoordinator('test/model', { after: async () => [] }, repository, {
             run: async (_settings, _origin, _input, _previous, save) => {
-                const item = createSnapshotItem('shared')
-                await save(item)
-                return item
+                await save('shared')
             }
         }, logger, async () => {
             await gate.promise
@@ -38,7 +36,7 @@ it('clears a shared snapshot after pending recall without touching the private s
             gate.resolve()
             assert.equal(await cleared, true)
             assert.equal(await coordinator.clearSnapshot(shared), false)
-            assert.equal((await repository.getLatestSnapshotByScope(scope))?.items[0]?.finalText, 'private')
+            assert.equal(await repository.getSnapshot(scope), 'private')
         } finally {
             gate.resolve()
             await coordinator.stop()
@@ -55,10 +53,8 @@ it('edits a shared snapshot in order while retaining the triggering conversation
             run: async (_settings, origin, _input, previous, save) => {
                 started.push(origin.conversationId)
                 if (origin.conversationId === 'A') await gate.promise
-                const item = createSnapshotItem([...previous, origin.conversationId].join('\n'))
-                await save(item)
+                await save([...previous, origin.conversationId].join('\n'))
                 if (origin.conversationId === 'B') bothSaved.resolve()
-                return item
             }
         }, logger, async () => '聊天记录')
         const rules = { recallIntervalMessages: 2, snapshotMaxLines: 5, enableConversationIsolation: false, snapshotScope: 'preset' as const }
@@ -71,11 +67,11 @@ it('edits a shared snapshot in order while retaining the triggering conversation
             gate.resolve()
             await waitFor(() => started.length === 2, 'B starts')
             await bothSaved.promise
-            assert.equal((await repository.getLatestSnapshotByScope(shared))?.items[0]?.finalText, 'A\nB')
+            assert.equal(await repository.getSnapshot(shared), 'A\nB')
             assert.equal((await ctx.database.get('living_memory_snapshot', { presetId: scope.presetId })).length, 1)
             await repository.deleteSnapshotsByConversation('A')
-            assert.equal((await repository.getLatestSnapshotByScope(shared))?.items[0]?.finalText, 'A\nB')
-            assert.equal(await repository.getLatestSnapshotByScope({ ...shared, presetId: 'other' }), undefined)
+            assert.equal(await repository.getSnapshot(shared), 'A\nB')
+            assert.equal(await repository.getSnapshot({ ...shared, presetId: 'other' }), undefined)
         } finally {
             gate.resolve()
             await coordinator.stop()

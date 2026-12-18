@@ -3,6 +3,7 @@ import { Context } from 'cordis'
 import { database as conversationsDatabase } from '@chatluna/conversations'
 import Database from '@cordisjs/plugin-database'
 import SQLiteDriver from '@cordisjs/plugin-database-sqlite'
+import { defineLivingMemoryTables } from '../src/service/persistence/tables.ts'
 import { LivingMemoryRepository } from '../src/service/persistence/repository.ts'
 
 /**
@@ -17,12 +18,11 @@ export const withLivingMemoryRepository = async <T>(
   await ctx.plugin(Database)
   await ctx.plugin(SQLiteDriver, { path: ':memory:' })
   await ctx.plugin(conversationsDatabase)
-  const repository = new LivingMemoryRepository(ctx)
-  repository.defineTables()
+  defineLivingMemoryTables(ctx)
   await ctx.database.prepared()
 
   try {
-    return await callback(ctx, repository)
+    return await callback(ctx, new LivingMemoryRepository(ctx))
   } finally {
     await ctx.fiber.dispose()
   }

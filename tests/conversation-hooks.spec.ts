@@ -16,8 +16,8 @@ import { LivingMemoryRecallCoordinator } from '../src/service/workflows/recall/c
 import { LivingMemoryConversationHooks } from '../src/service/conversation_hooks.ts'
 import { LivingMemoryChatHistory } from '../src/service/chat_history.ts'
 import type { ChatHistoryScope } from '../src/service/chat_history.ts'
-import type { LivingMemoryTranscriptMessage, SnapshotScope } from '../src/contracts/memory.ts'
-import { createSnapshotItem, logger, waitFor } from './workflow-test-utils.ts'
+import type { LivingMemoryTranscriptMessage } from '../src/contracts/memory.ts'
+import { logger, waitFor } from './workflow-test-utils.ts'
 import { FrameworkHistoryFixture, historyMessage } from './chat-history-test-utils.ts'
 
 const injectionBody = (content: ChatMessage['content']) => unwrapPromptSection(contentText(content))
@@ -82,10 +82,7 @@ function createHarness(config: {
     const history = new LivingMemoryChatHistory(framework)
     const { recallResult } = config
     const repository = {
-        getLatestSnapshotByScope: async (scope: SnapshotScope) => snapshotText === '' ? undefined : {
-            id: 'snapshot', ...scope,
-            query: '', items: [createSnapshotItem(snapshotText)], createdAt: new Date()
-        }
+        getSnapshot: async () => snapshotText || undefined
     }
     const hooks = new LivingMemoryConversationHooks(ctx, {
         history,
@@ -93,14 +90,11 @@ function createHarness(config: {
         recall: recallResult ? new LivingMemoryRecallCoordinator('test/model', history, {
             ...repository,
             clearSnapshot: async () => false,
-            upsertSnapshot: async (_scope, _query, items) => { snapshotText = items[0].finalText }
+            saveSnapshot: async (_scope, content) => { snapshotText = content }
         }, {
             async run(_settings, _scope, _input, _previous, save) {
                 const text = await recallResult
-                if (text === null) return null
-                const item = createSnapshotItem(text)
-                await save(item)
-                return item
+                if (text !== null) await save(text)
             }
         }, logger, async messages => renderLivingMemoryTranscript(messages)) : {
             queue: async (_settings: unknown, scope: ChatHistoryScope,

@@ -149,7 +149,7 @@ export default class LivingmemoryService extends Service {
             config.subModel,
             this.history,
             this.repository,
-            new LivingMemoryAgenticRecallExecutor(ctx, config, this.searchEngine),
+            new LivingMemoryAgenticRecallExecutor(ctx, config.subModel, this.searchEngine),
             ctx.logger,
             (messages, presetId) => formatter.renderRecall(messages, presetId)
         )

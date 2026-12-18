@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Context } from 'cordis'
-import type {} from '@cordisjs/plugin-database'
+import type { Database } from '@cordisjs/plugin-database'
+import type { SnapshotScope } from '../../contracts/memory.ts'
+import { snapshotKey } from '../memory/helpers.ts'
 
 export const name = 'chatluna-livingmemory-database'
 export const inject = ['model', 'database']
@@ -19,6 +21,49 @@ export async function dropLegacyJobTable(ctx: Context) {
       (error.code === '42P01' || error.code === 'ER_BAD_TABLE_ERROR')) return
     throw error
   }
+}
+
+interface SnapshotRow extends SnapshotScope {
+  id: string
+  content: string
+}
+
+async function migrateSnapshots(database: Database) {
+  await database.transact(async tx => {
+    // 沿用旧版读取顺序。分批读取各范围最新的快照，避免同时展开所有历史检索结果。
+    const rows = await tx.select('living_memory_snapshot')
+      .orderBy('createdAt', 'desc').orderBy('id', 'asc')
+      .execute(['id', 'presetId', 'conversationId'])
+    // 已写入新主键但旧列尚未移除时，重启后保留已迁移的正文。
+    const retained = new Set(rows.map(row => row.id))
+    for (let i = 0; i < rows.length; i += 100) {
+      const obsolete: string[] = []
+      const latest: string[] = []
+      for (const row of rows.slice(i, i + 100)) {
+        const id = snapshotKey(row)
+        if (row.id === id) continue
+        obsolete.push(row.id)
+        if (retained.has(id)) continue
+        retained.add(id)
+        latest.push(row.id)
+      }
+      if (latest.length) {
+        const snapshots = await tx.get('living_memory_snapshot',
+          { id: { $in: latest } }, ['presetId', 'conversationId', 'items']
+        )
+        await tx.upsert('living_memory_snapshot', snapshots.map(row => ({
+          id: snapshotKey(row),
+          presetId: row.presetId,
+          conversationId: row.conversationId,
+          content: row.items!.map(item => item.finalText.trim()).filter(Boolean).join('\n')
+        })))
+      }
+      if (obsolete.length) await tx.remove('living_memory_snapshot', { id: { $in: obsolete } })
+    }
+  }).catch(error => {
+    database.select('living_memory_snapshot').driver.ctx.logger.error('迁移记忆快照失败 %o', error)
+    throw error
+  })
 }
 
 export function defineLivingMemoryTables(ctx: Context) {
@@ -85,18 +130,19 @@ export function defineLivingMemoryTables(ctx: Context) {
       id: 'string(64)',
       presetId: 'string(255)',
       conversationId: { type: 'string', length: 255, nullable: true, initial: null },
-      query: 'text',
-      items: {
-        type: 'json',
-        initial: []
-      },
-      createdAt: 'timestamp'
+      content: 'text'
     },
     {
       autoInc: false,
       primary: 'id'
     }
   )
+
+  ctx.model.migrate('living_memory_snapshot', {
+    query: 'text',
+    items: 'json',
+    createdAt: 'timestamp'
+  }, migrateSnapshots)
 
   ctx.model.extend(
     'living_memory_entry_speaker',
@@ -208,7 +254,11 @@ export function defineLivingMemoryTables(ctx: Context) {
 declare module '@cordisjs/plugin-database' {
   interface Tables {
     living_memory_entry: import('../../contracts/memory.ts').MemoryEntryRecord & { sourceLabel: string | null }
-    living_memory_snapshot: import('../../contracts/memory.ts').MemorySnapshotRecord
+    living_memory_snapshot: SnapshotRow & {
+      query?: string
+      items?: { finalText: string }[]
+      createdAt?: Date
+    }
     living_memory_entry_speaker: import('./types.ts').LivingMemoryEntrySpeakerRecord
     living_memory_user_profile: import('../../contracts/memory.ts').UserProfileRecord
     living_memory_preset_speaker: import('./types.ts').PresetSpeakerTableRecord

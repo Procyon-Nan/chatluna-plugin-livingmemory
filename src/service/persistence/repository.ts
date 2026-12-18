@@ -3,13 +3,11 @@ import { createSpeakerKey } from '../memory/speaker_identity.ts'
 import { importPresetData } from './preset_import.ts'
 import type { Context } from 'cordis'
 import type {
-    AgenticMemorySnapshotItem,
     LivingMemoryPresetExport,
     LivingMemoryPresetExportV8,
     MemoryEntryRecord,
     MemoryMutationInput,
     MemoryScope,
-    MemorySnapshotRecord,
     SnapshotScope,
     MemorySourceMessage,
     MemoryUpdatePatch,
@@ -27,9 +25,8 @@ import type {
     UserProfileRepository
 } from '../../contracts/workflows.ts'
 import { withSourceLabels } from '../memory/conversation_sources.ts'
+import { snapshotKey } from '../memory/helpers.ts'
 import { LivingMemoryEntryRepository } from './entries.ts'
-import { LivingMemorySnapshotRepository } from './snapshots.ts'
-import { defineLivingMemoryTables } from './tables.ts'
 import { LivingMemoryUserProfileRepository } from './user_profiles.ts'
 import {
     type PresetPersonaWriteInput,
@@ -48,7 +45,6 @@ export class LivingMemoryRepository
         UserProfileRepository
 {
     readonly entries: LivingMemoryEntryRepository
-    private readonly snapshots: LivingMemorySnapshotRepository
     readonly userProfiles: LivingMemoryUserProfileRepository
     private readonly presetPersonas: LivingMemoryPresetPersonaRepository
     private readonly transactions = new SerialTaskQueue()
@@ -57,7 +53,6 @@ export class LivingMemoryRepository
         this.entries = new LivingMemoryEntryRepository(ctx, (callback) =>
             this.runTransaction(callback)
         )
-        this.snapshots = new LivingMemorySnapshotRepository(ctx)
         this.userProfiles = new LivingMemoryUserProfileRepository(
             ctx,
             (callback) => this.runTransaction(callback)
@@ -84,10 +79,6 @@ export class LivingMemoryRepository
 
     deletePresetPersona(presetId: string) {
         return this.changed(this.presetPersonas.deletePresetPersona(presetId))
-    }
-
-    defineTables() {
-        defineLivingMemoryTables(this.ctx)
     }
 
     /**
@@ -256,32 +247,29 @@ export class LivingMemoryRepository
         return this.entries.deleteEntries(presetId, ids)
     }
 
-    getLatestSnapshotByScope(
-        scope: SnapshotScope
-    ): Promise<MemorySnapshotRecord | undefined> {
-        return this.snapshots.getLatestSnapshotByScope(scope)
+    async getSnapshot(scope: SnapshotScope) {
+        const [row] = await this.database.get('living_memory_snapshot', { id: snapshotKey(scope) }, ['content'])
+        return row?.content
     }
 
-    upsertSnapshot(
-        scope: SnapshotScope,
-        query: string,
-        items: AgenticMemorySnapshotItem[]
-    ): Promise<void> {
-        return this.snapshots.upsertSnapshot(scope, query, items)
+    async saveSnapshot(scope: SnapshotScope, content: string) {
+        const { presetId, conversationId } = scope
+        await this.database.upsert('living_memory_snapshot', [
+            { id: snapshotKey(scope), presetId, conversationId, content }
+        ])
     }
 
-    clearSnapshot(scope: SnapshotScope) {
-        return this.snapshots.clearSnapshot(scope)
+    async clearSnapshot(scope: SnapshotScope) {
+        const { removed } = await this.database.remove('living_memory_snapshot', { id: snapshotKey(scope) })
+        return removed !== 0
     }
 
-    deleteSnapshotsByConversation(
-        conversationId: string
-    ): Promise<MemorySnapshotRecord[]> {
-        return this.snapshots.deleteSnapshotsByConversation(conversationId)
+    async deleteSnapshotsByConversation(conversationId: string) {
+        await this.database.remove('living_memory_snapshot', { conversationId })
     }
 
-    deleteSnapshotsByPreset(presetId: string) {
-        return this.snapshots.deleteSnapshotsByPreset(presetId)
+    async deleteSnapshotsByPreset(presetId: string) {
+        await this.database.remove('living_memory_snapshot', { presetId })
     }
 
     listPresetSpeakers(presetId: string, speakerKeys?: string[]): Promise<PresetSpeakerRecord[]> {

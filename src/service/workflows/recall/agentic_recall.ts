@@ -1,14 +1,7 @@
 import type { ModelTrace } from '../trace_memory.ts'
 import type { RouteSettings } from '../../../routing.ts'
 import type { Context } from 'cordis'
-import type {
-    AgenticMemorySearchToolCallSummary,
-    AgenticMemorySnapshotItem,
-    AgenticMemorySnapshotMemoryItem,
-    LivingMemorySearchResult,
-    MemoryScope
-} from '../../../contracts/memory.ts'
-import type { LivingMemoryConfig } from '../../../contracts/workflows.ts'
+import type { MemoryScope } from '../../../contracts/memory.ts'
 import { MemoryInputError } from '../../memory/errors.ts'
 import { resolveScopeAssistantLabel } from '../../memory/helpers.ts'
 import { renderMemoriesForModel } from '../../prompts/memory_entries.ts'
@@ -23,9 +16,7 @@ import type { LivingMemoryLoopTool } from '../tool_call.ts'
 import { LivingMemoryToolLoop } from '../tool_loop.ts'
 import type { LivingMemorySearchEngine } from './memory_search_engine.ts'
 
-type RecallModels = Pick<LivingMemoryConfig, 'subModel' | 'memorySearchToolMaxResults'>
 type RecallRule = Pick<RouteSettings, 'snapshotMaxLines' | 'enableConversationIsolation'>
-type LivingMemoryAgenticRecallConfig = RecallModels & RecallRule
 
 interface SearchArgs {
     searchTexts: string[]
@@ -37,52 +28,8 @@ type SnapshotOperation =
     | { type: 'replace'; line: number; text: string }
     | { type: 'delete'; line: number }
 
-interface RecordedAgenticSearchCall {
-    searchTexts: string[]
-    searchKeywords: string[]
-    results: LivingMemorySearchResult[]
-}
-
 const agenticRecallMaxModelCalls = 6
-
 const noMemoryFoundMessage = '没有找到相关记忆。'
-
-const aggregateToolCallSummary = (
-    calls: RecordedAgenticSearchCall[],
-    maxCandidates: number
-): AgenticMemorySearchToolCallSummary => ({
-    searchTexts: [...new Set(calls.flatMap((call) => call.searchTexts))],
-    searchKeywords: [...new Set(calls.flatMap((call) => call.searchKeywords))],
-    maxCandidates
-})
-
-const toSnapshotMemoryItem = (
-    result: LivingMemorySearchResult
-): AgenticMemorySnapshotMemoryItem => ({
-    type: result.type,
-    content: result.content,
-    keywords: [...result.keywords],
-    summary: result.summary,
-    sentiment: result.sentiment,
-    importance: result.importance,
-    createdAt: result.createdAt,
-    updatedAt: result.updatedAt
-})
-
-const uniqueSnapshotMemoryItems = (
-    results: LivingMemorySearchResult[]
-): AgenticMemorySnapshotMemoryItem[] => {
-    const seen = new Set<string>()
-    const items: AgenticMemorySnapshotMemoryItem[] = []
-    for (const result of results) {
-        if (seen.has(result.id)) {
-            continue
-        }
-        seen.add(result.id)
-        items.push(toSnapshotMemoryItem(result))
-    }
-    return items
-}
 
 /**
  * 快照编辑的行号指向同一份基线，删除不改变其余
@@ -130,18 +77,17 @@ const applySnapshotOperations = (
             `旧快照行号 ${oversizedLines.join('、')} 的内容超过 ${snapshotMaxLineLength} 个字符，请缩短或删除这些行后重新提交。`
         )
     }
-    return finalLines.join('\n')
+    return finalLines.join('\n').trim()
 }
 
-export const createRecallTools = (options: {
+const createRecallTools = (options: {
     searchEngine: Pick<LivingMemorySearchEngine, 'searchMemories'>
-    config: LivingMemoryAgenticRecallConfig
+    rules: RecallRule
     scope: MemoryScope
     snapshotLines: readonly string[]
-    recordedSearchCalls: RecordedAgenticSearchCall[]
-    saveSnapshot: (item: AgenticMemorySnapshotItem) => Promise<void>
+    saveSnapshot: (content: string) => Promise<void>
 }): LivingMemoryLoopTool[] => {
-    const { searchEngine, config, scope, snapshotLines, recordedSearchCalls } = options
+    const { searchEngine, rules, scope, snapshotLines } = options
 
     return [
         {
@@ -149,7 +95,7 @@ export const createRecallTools = (options: {
             description: memorySearchTool.description,
             args: memorySearchTool.schema,
             async run(input: SearchArgs) {
-                const conversationId = config.enableConversationIsolation
+                const conversationId = rules.enableConversationIsolation
                     ? scope.conversationId
                     : undefined
                 const results = await searchEngine.searchMemories(
@@ -157,11 +103,6 @@ export const createRecallTools = (options: {
                     { ...input, memoryTypes: ['all'], memoryStatus: 'active' },
                     conversationId
                 )
-                recordedSearchCalls.push({
-                    searchTexts: input.searchTexts,
-                    searchKeywords: input.searchKeywords ?? [],
-                    results
-                })
                 return results.length === 0
                     ? noMemoryFoundMessage
                     : renderMemoriesForModel(results)
@@ -171,26 +112,16 @@ export const createRecallTools = (options: {
             name: memoryUpdateSnapshotTool.name,
             description: [
                 memoryUpdateSnapshotTool.description,
-                `编辑后的快照最多 ${config.snapshotMaxLines} 行，每行最多 ${snapshotMaxLineLength} 个字符。`
+                `编辑后的快照最多 ${rules.snapshotMaxLines} 行，每行最多 ${snapshotMaxLineLength} 个字符。`
             ].join('\n'),
             args: memoryUpdateSnapshotTool.schema,
             async run(input: { operations: SnapshotOperation[] }) {
                 const finalText = applySnapshotOperations(
                     input.operations,
                     snapshotLines,
-                    config.snapshotMaxLines
+                    rules.snapshotMaxLines
                 )
-                const item: AgenticMemorySnapshotItem = {
-                    finalText,
-                    toolCallSummary: aggregateToolCallSummary(
-                        recordedSearchCalls,
-                        config.memorySearchToolMaxResults
-                    ),
-                    matchedMemories: uniqueSnapshotMemoryItems(
-                        recordedSearchCalls.flatMap((call) => call.results)
-                    )
-                }
-                await options.saveSnapshot(item)
+                await options.saveSnapshot(finalText)
                 return { updated: true }
             }
         },
@@ -206,7 +137,7 @@ export const createRecallTools = (options: {
 export class LivingMemoryAgenticRecallExecutor {
     constructor(
         private readonly ctx: Context,
-        private readonly config: RecallModels,
+        private readonly subModel: string,
         private readonly searchEngine: LivingMemorySearchEngine
     ) {}
 
@@ -215,10 +146,10 @@ export class LivingMemoryAgenticRecallExecutor {
         scope: MemoryScope,
         chatHistory: string,
         snapshotLines: readonly string[],
-        saveSnapshot: (item: AgenticMemorySnapshotItem) => Promise<void>,
+        saveSnapshot: (content: string) => Promise<void>,
         signal: AbortSignal,
         trace: ModelTrace
-    ): Promise<AgenticMemorySnapshotItem | null> {
+    ): Promise<void> {
         signal.throwIfAborted()
         const prompt = buildSnapshotRecallPrompts({
             assistantLabel: resolveScopeAssistantLabel(scope),
@@ -226,24 +157,17 @@ export class LivingMemoryAgenticRecallExecutor {
             snapshotLines,
             snapshotMaxLines: rules.snapshotMaxLines
         })
-        const recordedSearchCalls: RecordedAgenticSearchCall[] = []
-        let savedSnapshot: AgenticMemorySnapshotItem | null = null
-
         const loop = new LivingMemoryToolLoop({
             ctx: this.ctx,
-            model: this.config.subModel,
+            model: this.subModel,
             system: prompt.systemPrompt,
             input: prompt.inputPrompt,
             tools: createRecallTools({
                 searchEngine: this.searchEngine,
-                config: { ...this.config, ...rules },
+                rules,
                 scope,
                 snapshotLines,
-                recordedSearchCalls,
-                saveSnapshot: async (item) => {
-                    await saveSnapshot(item)
-                    savedSnapshot = item
-                }
+                saveSnapshot
             }),
             stage: 'recall',
             trace,
@@ -253,6 +177,5 @@ export class LivingMemoryAgenticRecallExecutor {
             maxModelCalls: agenticRecallMaxModelCalls,
             conclusiveTools: [memoryPassTool.name, memoryUpdateSnapshotTool.name]
         })
-        return savedSnapshot
     }
 }

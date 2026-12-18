@@ -45,23 +45,6 @@ export interface LivingMemorySearchDetailedResult extends LivingMemorySearchResu
   rerankScore: number | null
 }
 
-export interface AgenticMemorySearchToolCallSummary {
-  searchTexts: string[]
-  searchKeywords: string[]
-  maxCandidates: number
-}
-
-export interface AgenticMemorySnapshotMemoryItem extends Pick<
-  LivingMemorySearchResult,
-  'type' | 'content' | 'keywords' | 'summary' | 'sentiment' | 'importance' | 'createdAt' | 'updatedAt'
-> {}
-
-export interface AgenticMemorySnapshotItem {
-  finalText: string
-  toolCallSummary: AgenticMemorySearchToolCallSummary
-  matchedMemories: AgenticMemorySnapshotMemoryItem[]
-}
-
 export interface MemoryScope {
   conversationId: string
   presetId: string
@@ -124,13 +107,6 @@ export interface SnapshotScope {
   presetId: string
   /** null 表示该预设的共享快照。 */
   conversationId: string | null
-}
-
-export interface MemorySnapshotRecord extends SnapshotScope {
-  id: string
-  query: string
-  items: AgenticMemorySnapshotItem[]
-  createdAt: Date
 }
 
 export interface UserProfileRecord {

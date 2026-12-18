@@ -12,7 +12,6 @@ import { formatTranscriptHeader } from './transcript/header.ts'
 import { toHistoryTranscriptMessages } from './chat_history.ts'
 import type { ChatHistoryScope, LivingMemoryChatHistory } from './chat_history.ts'
 import { resolvePresetAssistantLabel, snapshotScopeOf, type QueueExtractionOptions } from './memory/helpers.ts'
-import { renderSnapshotText } from './memory/snapshot/snapshot_text.ts'
 import type { LivingMemoryRecallCoordinator } from './workflows/recall/coordinator.ts'
 import type { LivingMemoryExtractionCoordinator } from './workflows/extraction/coordinator.ts'
 import type { LivingMemoryUserProfileService } from './user_profile.ts'
@@ -25,7 +24,7 @@ interface LivingMemoryConversationHooksOptions {
     extraction: LivingMemoryExtractionCoordinator
     roster: Pick<LivingMemoryUserProfileRepository, 'resolveTurn'>
     userProfiles: Pick<LivingMemoryUserProfileService, 'renderForSpeakers'>
-    repository: Pick<SnapshotRepository, 'getLatestSnapshotByScope'>
+    repository: Pick<SnapshotRepository, 'getSnapshot'>
     settingsOf: (key: string, location?: Agent['options']['location'], routeId?: string, noticeSessionId?: string) => RouteSettings
 }
 
@@ -258,8 +257,8 @@ export class LivingMemoryConversationHooks {
         const { users, keys } = await this.options.roster.resolveTurn(scope.presetId, speakers)
         if (users) sections.push({ label: '人物称呼', text: users })
         if (snapshotScope) {
-            const snapshot = await this.options.repository.getLatestSnapshotByScope(snapshotScope)
-            const lines = renderSnapshotText(snapshot?.items ?? []).split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+            const snapshot = await this.options.repository.getSnapshot(snapshotScope)
+            const lines = (snapshot ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
             sections.push({ label: '记忆快照', text: lines.length ? `<memory>\n${lines.map(line => `- ${line}`).join('\n')}\n</memory>` : '' })
         }
         if (settings.enableUserProfileInjection) {

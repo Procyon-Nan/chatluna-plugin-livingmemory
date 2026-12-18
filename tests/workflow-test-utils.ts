@@ -1,5 +1,4 @@
 import type {
-    AgenticMemorySnapshotItem,
     MemoryEntryRecord,
     MemoryScope
 } from '../src/contracts/memory.ts'
@@ -29,20 +28,6 @@ export const createMemoryEntry = (id: string): MemoryEntryRecord => {
         sourceOrigins: [],
         createdAt: now,
         updatedAt: now
-    }
-}
-
-export const createSnapshotItem = (
-    finalText: string
-): AgenticMemorySnapshotItem => {
-    return {
-        finalText,
-        toolCallSummary: {
-            searchTexts: ['记忆查询'],
-            searchKeywords: [],
-            maxCandidates: 3
-        },
-        matchedMemories: []
     }
 }
 

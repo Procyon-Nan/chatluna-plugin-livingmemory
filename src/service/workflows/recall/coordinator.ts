@@ -5,8 +5,7 @@ import { PresetTasks } from '../preset_tasks.ts'
 import { isCustomConversation, type RouteSettings } from '../../../routing.ts'
 import { isModelConfigured, toError } from '../../shared/utils.ts'
 import { SerialTaskQueue } from '../../shared/serial_task_queue.ts'
-import { memorySourceId, scopeKey, snapshotScopeOf } from '../../memory/helpers.ts'
-import { renderSnapshotText } from '../../memory/snapshot/snapshot_text.ts'
+import { memorySourceId, scopeKey, snapshotKey, snapshotScopeOf } from '../../memory/helpers.ts'
 import type { LivingMemoryAgenticRecallExecutor } from './agentic_recall.ts'
 import type { SnapshotRepository } from '../../../contracts/workflows.ts'
 import type { ChatHistoryScope, LivingMemoryChatHistory } from '../../chat_history.ts'
@@ -22,9 +21,6 @@ type RecallSettings = Pick<RouteSettings, 'recallIntervalMessages' | 'snapshotMa
 type RecallMessageLog = Pick<LivingMemoryChatHistory, 'after'>
 
 type RecallAgenticExecutor = Pick<LivingMemoryAgenticRecallExecutor, 'run'>
-export type RecallWorkflowRepository = Pick<SnapshotRepository, 'upsertSnapshot' | 'getLatestSnapshotByScope' | 'clearSnapshot'>
-
-const snapshotKey = (scope: SnapshotScope) => JSON.stringify([scope.presetId, scope.conversationId])
 
 interface RecallWindow {
     /** 上次召回的聊天位置；下一次只统计此后的真实聊天条数。 */
@@ -39,7 +35,7 @@ export class LivingMemoryRecallCoordinator {
     constructor(
         private readonly subModel: string,
         private readonly messageLog: RecallMessageLog,
-        private readonly repository: RecallWorkflowRepository,
+        private readonly repository: SnapshotRepository,
         private readonly agenticRecall: RecallAgenticExecutor,
         private readonly logger: Pick<Logger, 'warn'>,
         private readonly renderHistory: (messages: LivingMemoryTranscriptMessage[], presetId: string) => Promise<string>
@@ -141,25 +137,22 @@ export class LivingMemoryRecallCoordinator {
         trace: ModelTrace
     ) {
         signal.throwIfAborted()
-        const [input, snapshot] = await Promise.all([
+        const [input, snapshotText = ''] = await Promise.all([
             this.renderHistory(chatHistory, scope.presetId),
-            this.repository.getLatestSnapshotByScope(snapshotScope)
+            this.repository.getSnapshot(snapshotScope)
         ])
-        const snapshotText = renderSnapshotText(snapshot?.items ?? [])
         const snapshotLines =
             snapshotText === '' ? [] : snapshotText.split(/\r?\n/)
-        const updatedSnapshot = await this.agenticRecall.run(
+        let updatedSnapshot: string | null = null
+        await this.agenticRecall.run(
             settings,
             scope,
             input,
             snapshotLines,
-            async (item) => {
+            async content => {
                 signal.throwIfAborted()
-                await this.repository.upsertSnapshot(
-                    snapshotScope,
-                    JSON.stringify(item.toolCallSummary),
-                    [item]
-                )
+                await this.repository.saveSnapshot(snapshotScope, content)
+                updatedSnapshot = content
             },
             signal,
             trace
@@ -170,10 +163,9 @@ export class LivingMemoryRecallCoordinator {
             return
         }
 
-        const updatedText = renderSnapshotText([updatedSnapshot])
         void trace.end({
             status: 'ok',
-            summary: formatTraceChange('快照', snapshotText, updatedText)
+            summary: formatTraceChange('快照', snapshotText, updatedSnapshot)
         })
     }
 }

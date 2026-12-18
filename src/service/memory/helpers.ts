@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { PluginRun, PluginRunInfo } from '@chatluna/conversations'
 import type { Context } from 'cordis'
 import type {} from '@chatluna/preset'
@@ -26,6 +27,10 @@ export function memorySourceId(conversationId: string, routeId?: string): string
     if (!isCustomConversation(conversationId)) return conversationId
     if (!routeId) throw new Error('自定义会话缺少本次消息的来源路由。')
     return routeId
+}
+
+export function snapshotKey({ presetId, conversationId }: SnapshotScope) {
+    return createHash('sha256').update(JSON.stringify([presetId, conversationId])).digest('hex')
 }
 
 export function snapshotScopeOf(

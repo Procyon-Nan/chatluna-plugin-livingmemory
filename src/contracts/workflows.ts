@@ -1,5 +1,4 @@
 import type {
-    AgenticMemorySnapshotItem,
     LivingMemorySearchInput,
     LivingMemorySearchResult,
     LivingMemoryGetMessagesMemory,
@@ -9,7 +8,6 @@ import type {
     MemoryMutationInput,
     MemoryUpdatePatch,
     MemoryScope,
-    MemorySnapshotRecord,
     SnapshotScope,
     MemorySourceMessage,
     MemorySpeaker,
@@ -171,18 +169,9 @@ export interface LivingMemoryArchiveProvider {
 }
 
 export interface SnapshotRepository {
-    getLatestSnapshotByScope(
-        scope: SnapshotScope
-    ): Promise<MemorySnapshotRecord | undefined>
-    upsertSnapshot(
-        scope: SnapshotScope,
-        query: string,
-        items: AgenticMemorySnapshotItem[]
-    ): Promise<void>
+    getSnapshot(scope: SnapshotScope): Promise<string | undefined>
+    saveSnapshot(scope: SnapshotScope, content: string): Promise<void>
     clearSnapshot(scope: SnapshotScope): Promise<boolean>
-    deleteSnapshotsByConversation(
-        conversationId: string
-    ): Promise<MemorySnapshotRecord[]>
 }
 
 /**
