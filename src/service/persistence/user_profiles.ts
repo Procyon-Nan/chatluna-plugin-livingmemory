@@ -1,3 +1,6 @@
+import type IdentityService from '@chatluna/identity'
+import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
+import { accountKey, applyIdentities, boundAccounts, planIdentities, type Roster } from './identity.ts'
 import { createSpeakerKey } from '../memory/speaker_identity.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
@@ -34,7 +37,8 @@ function indexAccounts(people: PresetSpeakerRecord[]) {
 export class LivingMemoryUserProfileRepository implements UserProfileRepository {
     constructor(
         private readonly ctx: Context,
-        private readonly transact: LivingMemoryTransact
+        private readonly transact: LivingMemoryTransact,
+        private readonly model: string
     ) {}
 
     /** 驱动就绪后才有 `database` 服务；仓储实例只在驱动加载后创建。 */
@@ -55,6 +59,24 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
             )
     }
 
+    readonly queue = new SerialTaskQueue()
+    bindings: IdentityService | undefined
+
+    async plan(presetId: string, incoming?: Roster) {
+        const people = await this.listPresetSpeakers(presetId)
+        const profiles = await this.listUserProfilesByPreset(presetId)
+        return planIdentities(this.ctx, this.model, { people, profiles }, this.bindings, incoming)
+    }
+
+    sync(presetId: string) {
+        return this.queue.run(presetId, async () => {
+            const plan = await this.plan(presetId)
+            if (!plan.people.length) return
+            await this.transact(db => applyIdentities(db, presetId, plan))
+            this.invalidate(presetId)
+        })
+    }
+
     private readonly rosters = new Map<string, Promise<Map<string, PresetSpeakerRecord>>>()
 
     invalidate(presetId: string) {
@@ -72,6 +94,23 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
 
     async registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {
         if (!speakers.length) return new Map<string, PresetSpeakerRecord>()
+        let cached = await this.byAccount(presetId)
+        // 绑定事件还在预设队列中时，避免给同组的新账号重复建档。
+        const overlaps = speakers.some(({ platform, speakerId }) => {
+            if (cached.has(createSpeakerKey(platform, speakerId))) return false
+            const members = boundAccounts(this.bindings, { platform, speakerId, nickname: '' })
+            return members?.some(member => cached.has(accountKey(member)))
+        })
+        if (overlaps) {
+            await this.sync(presetId)
+            cached = await this.byAccount(presetId)
+        }
+        const unchanged = speakers.every(speaker => {
+            const person = cached.get(createSpeakerKey(speaker.platform, speaker.speakerId))
+            const account = person?.accounts.find(a => a.platform === speaker.platform && a.speakerId === speaker.speakerId)
+            return account?.nickname === (speaker.nickname ?? speaker.speakerLabel)
+        })
+        if (unchanged) return cached
         const index = await this.transact(async database => {
             const rows = await database.get('living_memory_preset_speaker', { presetId })
             const current = indexAccounts(rows.map(normalizePresetSpeakerRecord))
@@ -90,12 +129,17 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
                     changes.add(previous)
                     continue
                 }
+                const account = { platform, speakerId, nickname }
+                const members = boundAccounts(this.bindings, account) ?? [account]
+                const accounts = members.map(member => accountKey(member) === key ? account : member)
+                const primary = accounts[0]
+                const first = speakers.find(a => a.platform === primary.platform && a.speakerId === primary.speakerId)
                 const person = {
                     id: createPresetSpeakerId(presetId, speakerKey), presetId, speakerKey,
-                    speakerLabel: nickname, accounts: [{ platform, speakerId, nickname }],
+                    speakerLabel: first?.nickname ?? first?.speakerLabel ?? nickname, accounts,
                     createdAt: now, updatedAt: now
                 }
-                current.set(key, person)
+                for (const member of accounts) current.set(accountKey(member), person)
                 changes.add(person)
             }
             if (changes.size) await database.upsert('living_memory_preset_speaker', [...changes])
@@ -197,16 +241,17 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
     }
 
     async updateUserProfileContent(profileId: string, content: string) {
-        await this.database.set(
-            'living_memory_user_profile',
-            { id: profileId },
-            { content, updatedAt: new Date() }
-        )
+        return this.editProfile(profileId, () => this.database.set(
+            'living_memory_user_profile', { id: profileId }, { content, updatedAt: new Date() }
+        ))
     }
 
     async deleteUserProfile(profileId: string) {
-        await this.database.remove('living_memory_user_profile', {
-            id: profileId
-        })
+        return this.editProfile(profileId, () => this.database.remove('living_memory_user_profile', { id: profileId }))
+    }
+
+    private async editProfile(profileId: string, write: () => Promise<unknown>) {
+        const [profile] = await this.database.get('living_memory_user_profile', { id: profileId }, ['presetId'])
+        if (profile) await this.queue.run(profile.presetId, async () => { await write() })
     }
 }

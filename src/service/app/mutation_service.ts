@@ -461,7 +461,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         return processed
     }
 
-    private runPresetMutation<T>(presetId: string, task: () => Promise<T>) {
+    runPresetMutation<T>(presetId: string, task: () => Promise<T>) {
         return this.queue.run(presetId, async () => {
             await this.vectorIndex.waitForMaintenance()
             return task()

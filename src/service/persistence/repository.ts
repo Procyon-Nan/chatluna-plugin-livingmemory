@@ -53,14 +53,14 @@ export class LivingMemoryRepository
     private readonly presetPersonas: LivingMemoryPresetPersonaRepository
     private readonly transactions = new SerialTaskQueue()
 
-    constructor(private readonly ctx: Context) {
+    constructor(private readonly ctx: Context, model = '无') {
         this.entries = new LivingMemoryEntryRepository(ctx, (callback) =>
             this.runTransaction(callback)
         )
         this.snapshots = new LivingMemorySnapshotRepository(ctx)
         this.userProfiles = new LivingMemoryUserProfileRepository(
             ctx,
-            (callback) => this.runTransaction(callback)
+            (callback) => this.runTransaction(callback), model
         )
         this.presetPersonas = new LivingMemoryPresetPersonaRepository(ctx)
     }
@@ -378,9 +378,12 @@ export class LivingMemoryRepository
     }
 
     async importPresetData(targetPresetId: string, data: LivingMemoryPresetExport) {
-        const result = await importPresetData(this.ctx, callback => this.runTransaction(callback), targetPresetId, data)
-        this.userProfiles.invalidate(targetPresetId)
-        return result
+        return this.userProfiles.queue.run(targetPresetId, async () => {
+            const result = await importPresetData(this.ctx, callback => this.runTransaction(callback),
+                targetPresetId, data, this.userProfiles)
+            this.userProfiles.invalidate(targetPresetId)
+            return result
+        })
     }
 
     async listDistinctPresetIds(): Promise<string[]> {

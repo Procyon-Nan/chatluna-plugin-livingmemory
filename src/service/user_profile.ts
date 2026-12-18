@@ -67,13 +67,13 @@ const compareEntriesByProfilePriority = (
 
 export class LivingMemoryUserProfileService {
     readonly tasks = new PresetTasks()
-    private readonly queue = new SerialTaskQueue()
     constructor(
         private readonly ctx: Context,
         private readonly config: LivingMemoryUserProfileConfig,
         private readonly repository: UserProfileRepository &
             UserProfileMemoryRepository,
-        private readonly presetPersona: PresetPersonaResolver
+        private readonly presetPersona: PresetPersonaResolver,
+        private readonly queue = new SerialTaskQueue()
     ) {}
 
     async regenerate(

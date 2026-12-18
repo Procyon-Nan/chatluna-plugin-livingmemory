@@ -1,3 +1,5 @@
+import { applyIdentities } from './identity.ts'
+import type { LivingMemoryUserProfileRepository } from './user_profiles.ts'
 import type { Context } from 'cordis'
 import type { LivingMemoryPresetExport, LivingMemoryPresetExportEntry, LivingMemoryPresetImportSummary } from '../../contracts/memory.ts'
 import type { LivingMemoryTransact } from './types.ts'
@@ -81,31 +83,38 @@ export async function importPresetData(
     ctx: Context,
     transact: LivingMemoryTransact,
     targetPresetId: string,
-    data: LivingMemoryPresetExport
+    data: LivingMemoryPresetExport,
+    roster: LivingMemoryUserProfileRepository
 ): Promise<LivingMemoryPresetImportSummary> {
     validateImport(data)
     const sources = await resolveImportedSources(ctx, data.entries.map(entry => entry.sourceConversationId))
     const rows = buildPresetImportRows(targetPresetId, data, sources)
 
+    const plan = await roster.plan(targetPresetId, { people: rows.presetSpeakerRows, profiles: rows.userProfileRows })
+    for (const entry of rows.entryRows) {
+        entry.speakerKeys = normalizeSpeakerKeys(entry.speakerKeys.flatMap(key => plan.imports.get(key)!))
+    }
     await transact(async (database) => {
-        const checkOwnership = async (
-            table: 'living_memory_entry' | 'living_memory_user_profile',
-            batch: readonly { id: string }[]
-        ) => {
-            const existing = await database.get(table, {
-                id: { $in: batch.map(row => row.id) }
-            }, ['id', 'presetId'])
-            const foreign = existing.find(row => row.presetId !== targetPresetId)
-            if (foreign) throw new Error(`导入 ID 已属于其他预设：${foreign.id}`)
-            if (table === 'living_memory_user_profile' && existing.length) {
-                throw new Error('画像 ID 已属于其他用户：' + existing[0].id)
+        await runPresetImportBatches('user profiles', rows.userProfileRows, async batch => {
+            const existing = await database.get('living_memory_user_profile', { id: { $in: batch.map(row => row.id) } })
+            for (const profile of existing) {
+                if (profile.presetId !== targetPresetId) throw new Error('导入 ID 已属于其他预设：' + profile.id)
+                const source = batch.find(row => row.id === profile.id)!
+                const keys = plan.imports.get(source.speakerKey)!
+                if (!plan.replacements.get(profile.speakerKey)?.some(key => keys.includes(key))) {
+                    throw new Error('画像 ID 已属于其他用户：' + profile.id)
+                }
             }
-        }
+        })
+        await applyIdentities(database, targetPresetId, plan)
         await runPresetImportBatches(
             'entries',
             rows.entryRows,
             async (batch) => {
-                await checkOwnership('living_memory_entry', batch)
+                const existing = await database.get('living_memory_entry',
+                    { id: { $in: batch.map(row => row.id) } }, ['id', 'presetId'])
+                const foreign = existing.find(row => row.presetId !== targetPresetId)
+                if (foreign) throw new Error('导入 ID 已属于其他预设：' + foreign.id)
                 await database.upsert('living_memory_entry', batch)
             }
         )
@@ -121,38 +130,9 @@ export async function importPresetData(
         )
         await runPresetImportBatches(
             'entry speakers',
-            rows.entrySpeakerRows,
+            rows.entryRows.flatMap(createActiveMemorySpeakerRows),
             async (batch) => {
                 await database.upsert('living_memory_entry_speaker', batch)
-            }
-        )
-
-        // 用户画像按 presetId + speakerKey 去重：导入前先删除目标预设下
-        // 与导入数据 speakerKey 冲突的已有画像，使导入侧完全覆盖目标侧。
-        await runPresetImportBatches(
-            'user profile cleanup',
-            rows.speakerKeys,
-            async (batch) => {
-                await database.remove('living_memory_user_profile', {
-                    presetId: targetPresetId,
-                    speakerKey: { $in: batch }
-                })
-            }
-        )
-        await runPresetImportBatches(
-            'user profiles',
-            rows.userProfileRows,
-            async (batch) => {
-                // 同身份的旧画像已清理。其余同 ID 行均属于其他用户或预设。
-                await checkOwnership('living_memory_user_profile', batch)
-                await database.upsert('living_memory_user_profile', batch)
-            }
-        )
-        await runPresetImportBatches(
-            'preset speakers',
-            rows.presetSpeakerRows,
-            async (batch) => {
-                await database.upsert('living_memory_preset_speaker', batch)
             }
         )
     })
@@ -243,14 +223,5 @@ function buildPresetImportRows(
         new Set(userProfileRows.map(profile => profile.id)).size !== userProfileRows.length) {
         throw new Error('导入文件存在重复的用户画像。')
     }
-    const entrySpeakerRows = entryRows.flatMap(
-        createActiveMemorySpeakerRows
-    )
-    return {
-        entryRows,
-        entrySpeakerRows,
-        speakerKeys,
-        userProfileRows,
-        presetSpeakerRows
-    }
+    return { entryRows, userProfileRows, presetSpeakerRows }
 }

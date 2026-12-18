@@ -213,12 +213,17 @@ export class LivingMemoryAdminService {
             .map((memory) => memory.id)
     }
 
+    async findPerson(presetId: string, platform: string, userId: string) {
+        const index = await this.deps.repository.userProfiles.byAccount(presetId)
+        return index.get(createSpeakerKey(platform, userId))
+    }
+
     async findActiveMemoryIdsByUser(
         presetId: string,
         platform: string,
         userId: string
     ) {
-        const person = (await this.deps.repository.userProfiles.byAccount(presetId)).get(createSpeakerKey(platform, userId))
+        const person = await this.findPerson(presetId, platform, userId)
         if (!person) return []
         const { speakerKey } = person
         return (
@@ -233,7 +238,7 @@ export class LivingMemoryAdminService {
         platform: string,
         userId: string
     ) {
-        const person = (await this.deps.repository.userProfiles.byAccount(presetId)).get(createSpeakerKey(platform, userId))
+        const person = await this.findPerson(presetId, platform, userId)
         if (!person) return undefined
         const { speakerKey } = person
         return (

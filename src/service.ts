@@ -1,3 +1,4 @@
+import { registerIdentity } from './service/persistence/identity.ts'
 import type { Agent } from '@chatluna/agent'
 import { PresetTasks } from './service/workflows/preset_tasks.ts'
 import { Context, Service } from 'cordis'
@@ -84,7 +85,7 @@ export default class LivingmemoryService extends Service {
         super(ctx, serviceName)
         this.config = config
         defineLivingMemoryTables(ctx)
-        this.repository = new LivingMemoryRepository(ctx)
+        this.repository = new LivingMemoryRepository(ctx, config.mainModel)
         this.history = new LivingMemoryChatHistory(ctx.chat_observer)
         this.vectorIndex = new LivingMemoryVectorIndexService(ctx, config, this.repository)
         this.mutations = new LivingMemoryMutationService(
@@ -112,7 +113,8 @@ export default class LivingmemoryService extends Service {
             ctx,
             config,
             this.repository,
-            this.presetPersona
+            this.presetPersona,
+            this.repository.userProfiles.queue
         )
         this.dreamWorker = new LivingMemoryDreamWorkerClient({
             onFailure: (error) =>
@@ -217,6 +219,7 @@ export default class LivingmemoryService extends Service {
     /** 注册会话钩子与记忆工具；插件卸载时随 effect 一并注销。 */
     private register(): Disposable {
         const stopHooks = this.conversationHooks.register()
+        const identity = registerIdentity(this.ctx, this.repository, this.mutations)
         this.registerCommands()
         this.registerWebUI()
         const stopTools = registerLivingMemoryTools(this.ctx, this.providers, {
@@ -232,8 +235,9 @@ export default class LivingmemoryService extends Service {
                 return { presetId, routeId, isolated: settings.enableConversationIsolation }
             }
         })
-        return () => {
+        return async () => {
             stopHooks()
+            await identity.dispose()
             return stopTools?.()
         }
     }

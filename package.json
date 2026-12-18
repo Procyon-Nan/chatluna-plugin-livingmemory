@@ -73,6 +73,7 @@
     },
     "devDependencies": {
         "@chatluna/character": "*",
+        "@chatluna/identity": "*",
         "@chatluna/permission": "*",
         "@chatluna/platform-ui": "*",
         "@chatluna/runtime-ui": "*",
