@@ -127,11 +127,20 @@ export class LivingMemoryAdminService {
             this.deps.repository.listUserProfilesByPreset(query.presetId),
             this.listPresetSpeakers(query.presetId)
         ])
-        const byKey = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
-        return filterUserProfileList(profiles.map(profile => {
-            const { speakerId, platform } = byKey.get(profile.speakerKey)!.accounts[0]
-            return { ...profile, speakerId, platform }
+        const byKey = new Map(profiles.map(profile => [profile.speakerKey, profile]))
+        return filterUserProfileList(speakers.map(({ speakerKey, speakerLabel, accounts, updatedAt }) => {
+            const profile = byKey.get(speakerKey)
+            return {
+                speakerKey, speakerLabel, accounts,
+                id: profile?.id ?? null, content: profile?.content ?? '',
+                updatedAt: profile?.updatedAt ?? updatedAt
+            }
         }), query)
+    }
+
+    renameSpeaker(presetId: string, speakerKey: string, name: string) {
+        return this.deps.mutations.runPresetMutation(presetId, () =>
+            this.deps.repository.userProfiles.rename(presetId, speakerKey, name))
     }
 
     listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]> {

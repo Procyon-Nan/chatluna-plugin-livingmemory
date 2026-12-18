@@ -283,9 +283,7 @@ it('resolves speaker labels through the preset speakers', async () => {
             presetId: 'default',
             speakerKey: 'key-alice',
             speakerLabel: 'Alice',
-            speakerAliases: ['小A'],
-            speakerId: 'user-1',
-            platform: 'onebot',
+            accounts: [{ platform: 'onebot', speakerId: 'user-1', nickname: '小A' }],
             createdAt: new Date(),
             updatedAt: new Date()
         }
@@ -313,7 +311,7 @@ it('resolves speaker labels through the preset speakers', async () => {
                     content: '一起看了展览',
                     summary: '看展览',
                     keywords: ['展览'],
-                    speakerLabels: ['小A'],
+                    speakerLabels: ['Alice'],
                     status: 'archived',
                     sentiment: '愉快',
                     importance: 0.6

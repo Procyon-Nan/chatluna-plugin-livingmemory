@@ -314,6 +314,21 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
     )
 
     ctx.chatluna_webui.action(
+        'livingmemory.renameSpeaker',
+        {
+            input: Schema.object({
+                presetId: Schema.string().required(),
+                speakerKey: Schema.string().required(),
+                name: Schema.string().required()
+            })
+        },
+        async ({ presetId, speakerKey, name }, action) => {
+            await requireActionLevel(ctx, action, WRITE_LEVEL)
+            await ui.admin.renameSpeaker(presetId, speakerKey, name)
+        }
+    )
+
+    ctx.chatluna_webui.action(
         'livingmemory.updateProfile',
         {
             input: Schema.object({
@@ -427,8 +442,9 @@ const toProfileView = (profile: UserProfileListItem, linkedMemoryCount: number):
     id: profile.id,
     speakerKey: profile.speakerKey,
     speakerLabel: profile.speakerLabel,
-    speakerId: profile.speakerId,
-    platform: profile.platform,
+    accounts: profile.accounts,
+    speakerId: profile.accounts[0].speakerId,
+    platform: profile.accounts[0].platform,
     content: profile.content,
     linkedMemoryCount,
     updatedAt: profile.updatedAt.getTime()

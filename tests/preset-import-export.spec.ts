@@ -118,7 +118,7 @@ it('copies preset data without moving source records', async () => {
     })
 })
 
-it('exports v7 and imports historical entries with obsolete metadata', async () => {
+it('exports v8 and imports historical entries with obsolete metadata', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const presetId = 'preset-import'
         const data = {

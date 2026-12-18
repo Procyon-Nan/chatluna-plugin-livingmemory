@@ -1,3 +1,5 @@
+import { MemoryInputError } from '../memory/errors.ts'
+import { formatXmlBlock } from '../prompts/prompt_format.ts'
 import type IdentityService from '@chatluna/identity'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 import { accountKey, applyIdentities, boundAccounts, planIdentities, type Roster } from './identity.ts'
@@ -6,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type {
     MemorySpeaker,
+    TurnSpeaker,
     PresetSpeakerRecord,
     UserProfileInput,
     UserProfileRecord
@@ -90,6 +93,39 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
         this.rosters.set(presetId, loading)
         void loading.catch(() => this.invalidate(presetId))
         return loading
+    }
+
+    async resolveTurn(presetId: string, speakers: Map<string, TurnSpeaker>) {
+        const people = await this.byAccount(presetId)
+        const keys = new Set<string>()
+        const labels: string[] = []
+        for (const [key, { name, userId }] of speakers) {
+            const person = people.get(key)
+            if (!person) continue
+            keys.add(person.speakerKey)
+            if (name !== person.speakerLabel) {
+                labels.push(JSON.stringify((name ?? '') + '#' + userId) + ' 是 ' + JSON.stringify(person.speakerLabel))
+            }
+        }
+        const users = labels.length ? formatXmlBlock('users', labels.join('\n')).join('\n') : ''
+        return { keys: [...keys], users }
+    }
+
+    rename(presetId: string, speakerKey: string, name: string) {
+        const speakerLabel = name.trim()
+        if (!speakerLabel || speakerLabel.length > 255 || /[\r\n]/.test(speakerLabel)) {
+            throw new MemoryInputError('人物名称须为 1 至 255 个字符的单行文本。')
+        }
+        return this.queue.run(presetId, async () => {
+            const query = { presetId, speakerKey }
+            await this.transact(async db => {
+                const [person] = await db.get('living_memory_preset_speaker', query)
+                if (!person) throw new MemoryInputError('该人物已不存在，请刷新名册。')
+                await db.set('living_memory_preset_speaker', query, { speakerLabel, updatedAt: new Date() })
+                await db.set('living_memory_user_profile', query, { speakerLabel })
+            })
+            this.invalidate(presetId)
+        })
     }
 
     async registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {

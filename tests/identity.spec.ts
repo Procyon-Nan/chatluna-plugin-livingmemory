@@ -1,3 +1,4 @@
+import { LivingMemoryMessageFormatter } from '../src/service/transcript/message_formatter.ts'
 import assert from 'node:assert/strict'
 import * as identity from '@chatluna/identity'
 import { planIdentities, registerIdentity } from '../src/service/persistence/identity.ts'
@@ -41,6 +42,22 @@ it('syncs ChatLuna links, splits, imports and re-links without duplicating memor
         assert.match(merged.content, /主账号的画像/)
         assert.match(merged.content, /小号的画像/)
         assert.match(merged.content, /discord\/456/)
+        const formatter = new LivingMemoryMessageFormatter(repo.userProfiles)
+        const messages = [primary, other].map((account, index) => ({
+            role: 'user' as const, speakerLabel: '群名片' + index, speakerKey: account.speakerKey,
+            identity: { platform: account.platform, speakerId: account.speakerId, nickname: account.speakerLabel },
+            contentLines: ['你好'], createdAt: new Date()
+        }))
+        const firstMeeting = await formatter.toExtractionPayload([...messages].reverse(), 'new-preset')
+        assert.match(firstMeeting.input, /U1（统一名称：主账号，当前称呼：群名片1）/)
+        const extraction = await formatter.toExtractionPayload(messages, presetId)
+        assert.match(extraction.input, /U2（统一名称：主账号，当前称呼：群名片1）/)
+        assert.equal(extraction.sourceOriginMessages[1].speakerLabel, '群名片1')
+        assert.match(await formatter.renderRecall(messages, presetId), /主账号（当前称呼：群名片1）/)
+        const turn = await repo.userProfiles.resolveTurn(presetId, new Map(messages.map(m => [
+            m.speakerKey, { name: m.speakerLabel, userId: m.identity.speakerId }
+        ])))
+        assert.deepEqual(turn.keys, [person.speakerKey])
         const backup = await repo.exportPresetData(presetId)
         await service.unlinkAccount(b.platform, b.user)
         await ctx.parallel('chatluna/identity-change')

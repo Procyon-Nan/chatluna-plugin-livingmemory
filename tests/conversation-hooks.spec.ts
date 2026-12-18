@@ -1,3 +1,5 @@
+import type { LivingMemoryUserProfileRepository } from '../src/service/persistence/user_profiles.ts'
+import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 import type { QueueExtractionOptions } from '../src/service/memory/helpers.ts'
 import assert from 'node:assert/strict'
 import { Context } from 'cordis'
@@ -5,7 +7,6 @@ import Routing from '@chatluna/routing'
 import { routeIdOf } from '@chatluna/satori'
 import { registerRouteSettings, routeSettings, ROUTE_SCHEMA } from '../src/routing.ts'
 import type { SnapshotRepository } from '../src/contracts/workflows.ts'
-import { withLivingMemoryRepository } from './persistence-test-utils.ts'
 import type { RouteSettings } from '../src/routing.ts'
 import type { Agent, AgentDispatchEvent, TurnReason } from '@chatluna/agent'
 import type { PluginRunEnd, PluginRunInfo, RunAnchor } from '@chatluna/conversations'
@@ -30,6 +31,7 @@ const settle = async () => {
 const model = { provider: ProviderId('test'), model: ModelId('chat') }
 
 function createHarness(config: {
+    roster?: LivingMemoryUserProfileRepository
     conversationKey?: string
     overheard?: boolean
     extractionWindow?: number
@@ -111,6 +113,7 @@ function createHarness(config: {
             },
             clearByConversation: () => {}
         } as never,
+        roster: config.roster ?? { resolveTurn: async (_preset, speakers) => ({ users: '', keys: [...speakers.keys()] }) },
         userProfiles: { renderForSpeakers: async (_preset: string, keys: string[]) => { profiles.push(keys); return keys.length ? profileText : '' } } as never,
         repository: config.snapshots ?? { getLatestSnapshotByScope: async () => snapshotText === '' ? undefined : {
             items: [{ finalText: snapshotText, matchedMemories: [], toolCallSummary: { searchTexts: [], searchKeywords: [], maxCandidates: 0 } }]
@@ -276,6 +279,23 @@ describe('LivingMemoryConversationHooks', () => {
         const pending = h.request(agent)
         h.switch('preset-2')
         assert.deepEqual(await pending, [])
+    })
+
+    it('injects the current group name with the snapshot when profiles are disabled', async () => {
+        await withLivingMemoryRepository(async (_, repository) => {
+            await repository.registerSpeakers('preset-1', [testSpeaker('统一名', 'user-1')])
+            const h = createHarness({
+                roster: repository.userProfiles,
+                rules: { enableUserProfileInjection: false, enableSnapshotInjection: true }
+            })
+            await h.observed(1, '问', { name: '群内小名' })
+            h.setSnapshot('统一名喜欢红茶')
+            const agent = h.agent()
+            await h.begin(agent, [h.user(1)])
+            const messages = await h.request(agent)
+            assert.match(injectionBody(messages.at(-1)!.content), /<users>[\s\S]*群内小名#user-1.*统一名[\s\S]*<memory>/)
+            assert.equal(h.profiles.length, 0)
+        })
     })
 
     it('refreshes the snapshot and profile bodies after a tool and on retry without changing history', async () => {

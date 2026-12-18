@@ -67,6 +67,7 @@ declare module '@chatluna/ui-client/client' {
             card: string
         }): void
         'livingmemory.resetPersona'(input: { presetId: string }): void
+        'livingmemory.renameSpeaker'(input: { presetId: string; speakerKey: string; name: string }): void
         'livingmemory.updateProfile'(input: { id: string; content: string }): void
         'livingmemory.deleteProfile'(input: { id: string }): void
         'livingmemory.regenerateProfile'(input: {

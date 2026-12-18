@@ -36,9 +36,7 @@ const presetSpeakers = [
         presetId: 'preset-1',
         speakerKey: '张三',
         speakerLabel: '张三',
-        speakerAliases: ['张三'],
-        speakerId: 'user-1',
-        platform: 'test',
+        accounts: [{ platform: 'test', speakerId: 'user-1', nickname: '张三' }],
         createdAt: memoryEntry.createdAt,
         updatedAt: memoryEntry.updatedAt
     }

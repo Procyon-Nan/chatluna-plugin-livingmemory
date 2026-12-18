@@ -112,10 +112,13 @@ common.prev: Previous
 common.next: Next
 tab.profiles: Profiles
 
-profiles.empty: No user profile has been generated for this preset
+profiles.empty: No people registered in this preset
+profiles.rename: Rename
+profiles.name: Person name
+profiles.pending: No profile yet
 profiles.directory: User directory
 profiles.linkedMemories: Linked active memories
-profiles.search: Search by name or user ID
+profiles.search: Search by name, nickname, platform or account ID
 common.clearSearch: Clear search
 profiles.noMatch: No matching users
 profiles.noMemories: This user has no linked active memories.
@@ -159,7 +162,7 @@ guide.overheard.text: Overheard extraction applies only to groups and is off by 
 guide.sharing.title: Can two groups using the same preset share a snapshot?
 guide.sharing.text: Each conversation has its own snapshot by default. To share one between two groups using the same preset, select preset sharing in both groups’ conversation rules. The groups share recall results; each still reads its own chat history and tracks its own recall interval. A group with conversation isolation enabled always uses its own snapshot and searches only its own and global memories within the preset.
 guide.profiles.title: How do I use existing user profiles in a chat?
-guide.profiles.text: By default, profiles are updated after extraction or Dream, and each person needs at least three linked active memories. You can change these settings under Plugin configuration. To use existing profiles during a chat, enable profile injection in the conversation rule (off by default). Each request uses the latest profiles of speakers in the recall window leading up to the wake, plus anyone whose message has since joined the turn.
+guide.profiles.text: Enable profile injection in the conversation rule. Each request uses the latest profiles of speakers in the wake window and anyone who has joined the turn. Linked accounts share a profile. View accounts and rename people in the directory. Group names are matched to the person in each request.
 guide.dream: How Dream organizes memories
 guide.dream.intro: Dream uses the main model to compare memories and decide which to keep, update, merge, split, or archive. For example, “I take my coffee without sugar” and “I like unsweetened coffee” can become a single preference. Choose a main model with a context window of at least 200k tokens for Dream.
 guide.dream.auto.title: Automatic runs start with newly extracted memories

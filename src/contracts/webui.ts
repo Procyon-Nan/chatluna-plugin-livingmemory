@@ -1,4 +1,4 @@
-import type { MemoryEntryRecord, MemorySourceLabel, PresetPersonaSource } from './memory.ts'
+import type { MemoryEntryRecord, MemorySourceLabel, PresetPersonaSource, SpeakerAccount } from './memory.ts'
 import type { MemoryListQuery } from './rpc.ts'
 import type { DreamTriggerResult, MemoryServiceStatus } from './workflows.ts'
 
@@ -66,7 +66,8 @@ export interface LivingMemoryPersonaView {
 }
 
 export interface LivingMemoryProfileView {
-    id: string
+    id: string | null
+    accounts: SpeakerAccount[]
     speakerKey: string
     speakerLabel: string
     speakerId: string

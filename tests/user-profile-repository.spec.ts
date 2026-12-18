@@ -26,7 +26,7 @@ it('keeps the person name stable when an account nickname changes', async () => 
         await repository.replaceUserProfile('p', {
             speakerKey: identity.speakerKey, speakerLabel: '原昵称', content: '人物画像'
         })
-        await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '小林', speakerAliases: ['曾用名'] }])
+        await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '小林' }])
         const [speaker] = await repository.listPresetSpeakers('p')
         assert.equal(speaker.speakerLabel, '原昵称')
         const [profile] = await repository.listUserProfilesByPreset('p')

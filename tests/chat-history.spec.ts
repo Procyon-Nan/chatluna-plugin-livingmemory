@@ -5,6 +5,8 @@ import { LivingMemoryMessageFormatter } from '../src/service/transcript/message_
 import { renderLivingMemoryTranscript } from '../src/service/transcript/transcript_renderer.ts'
 import { FrameworkHistoryFixture, historyMessage, historyScope } from './chat-history-test-utils.ts'
 
+const formatter = new LivingMemoryMessageFormatter({ bindings: undefined, byAccount: async () => new Map() })
+
 describe('LivingMemoryChatHistory', () => {
     it('reads beyond 200 and consumes only new rows after the buffer rolls over at equal timestamps', async () => {
         const observer = new FrameworkHistoryFixture()
@@ -44,10 +46,10 @@ describe('LivingMemoryChatHistory', () => {
         const history = new LivingMemoryChatHistory(observer)
         const recall = toHistoryTranscriptMessages(scope, history.recent(scope, 1, Infinity))
         const extracted = toHistoryTranscriptMessages(scope, await history.after(scope, -1))
-        const payload = new LivingMemoryMessageFormatter().toExtractionPayload(extracted)
+        const payload = await formatter.toExtractionPayload(extracted, 'p')
         const expected = '@所长 想我什么呀？看@123@所长@someone，还有@所长在吗？别改 @selfish 和 me@self.example 和 https://example.org?q=@self。'
         assert.deepEqual(recall[0]!.contentLines, [expected])
-        assert.equal(payload.input, renderLivingMemoryTranscript(recall))
+        assert.ok(payload.input.endsWith(expected))
         assert.deepEqual(payload.sourceOriginMessages[0]!.contentLines, [expected])
     })
 
@@ -59,8 +61,8 @@ describe('LivingMemoryChatHistory', () => {
         const entries = await history.after(historyScope, -1)
         assert.deepEqual(entries.map(row => row.messageId), ['route:m-1', 'route:m-2'])
         assert.deepEqual(history.recent(historyScope, 2, Infinity), entries)
-        const payload = new LivingMemoryMessageFormatter().toExtractionPayload(toHistoryTranscriptMessages(historyScope, entries))
-        assert.deepEqual(payload.speakers.map(speaker => speaker.speakerLabel), ['用户A'])
+        const payload = await formatter.toExtractionPayload(toHistoryTranscriptMessages(historyScope, entries), 'p')
+        assert.deepEqual(payload.speakers.map(speaker => speaker.speakerLabel), ['U1'])
         for (const source of payload.sourceOriginMessages) {
             assert.equal(source.speakerLabel, '用户A')
             assert.match(source.content, /引用 @self：引用原文 @preset-1/u)
@@ -114,8 +116,8 @@ describe('LivingMemoryChatHistory', () => {
             const history = new LivingMemoryChatHistory(observer)
             const entries = await history.after(historyScope, -1)
             const messages = toHistoryTranscriptMessages(historyScope, entries)
-            const payload = new LivingMemoryMessageFormatter().toExtractionPayload(messages)
-            assert.deepEqual(resolveSpeakerKeysByLabels(['小林'], payload.speakers), [createSpeakerKey('onebot', '42')])
+            const payload = await formatter.toExtractionPayload(messages, 'p')
+            assert.deepEqual(resolveSpeakerKeysByLabels(['U1'], payload.speakers), [createSpeakerKey('onebot', '42')])
             assert.equal(entries[0].source?.id, direct ? '42' : 'group-1')
         })
     }
@@ -138,14 +140,13 @@ describe('LivingMemoryChatHistory', () => {
     })
 })
 
-it('keeps both identities for identical nicknames and gives a current nickname precedence over an alias', () => {
+it('identifies speakers by local codes even across duplicate names and renames', async () => {
     const message = { role: 'user' as const, speakerLabel: '小林', contentLines: ['你好'], createdAt: new Date() }
-    const formatter = new LivingMemoryMessageFormatter()
     const messages = ['a', 'b'].map(speakerId => ({
-        ...message, speakerKey: createSpeakerKey('test', speakerId), identity: { platform: 'test', speakerId }
+        ...message, speakerKey: createSpeakerKey('test', speakerId), identity: { platform: 'test', speakerId, nickname: '同名' }
     }))
-    const sameName = formatter.toExtractionPayload(messages)
-    assert.throws(() => resolveSpeakerKeysByLabels(['小林'], sameName.speakers), /ambiguous speaker label/)
-    const renamed = formatter.toExtractionPayload([...messages, { ...messages[1], speakerLabel: '乙' }])
-    assert.deepEqual(resolveSpeakerKeysByLabels(['小林'], renamed.speakers), [messages[0].speakerKey])
+    const sameName = await formatter.toExtractionPayload(messages, 'p')
+    assert.deepEqual(resolveSpeakerKeysByLabels(['U2'], sameName.speakers), [messages[1].speakerKey])
+    const renamed = await formatter.toExtractionPayload([...messages, { ...messages[1], speakerLabel: '乙' }], 'p')
+    assert.deepEqual(resolveSpeakerKeysByLabels(['U1'], renamed.speakers), [messages[0].speakerKey])
 })

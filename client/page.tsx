@@ -612,8 +612,35 @@ function MemoryBody({ content }: { content: string }) {
     )
 }
 
-const profileName = ({ speakerLabel, speakerId }: LivingMemoryProfileView) =>
-    `${speakerLabel}(${speakerId})`
+function PersonName({ presetId, profile }: { presetId: string; profile: LivingMemoryProfileView }) {
+    const t = useT()
+    const [draft, setDraft] = React.useState<string>()
+    const [saving, setSaving] = React.useState(false)
+    if (draft === undefined) {
+        return <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{profile.speakerLabel}</h1>
+            <Button size="sm" variant="ghost" onClick={() => setDraft(profile.speakerLabel)}>{t('profiles.rename')}</Button>
+        </div>
+    }
+    return (
+        <form className="flex min-w-0 items-center gap-1" onSubmit={event => {
+            event.preventDefault()
+            setSaving(true)
+            void callAction('livingmemory.renameSpeaker', { presetId, speakerKey: profile.speakerKey, name: draft.trim() })
+                .then(() => setDraft(undefined)).catch(report).finally(() => setSaving(false))
+        }}>
+            <Input autoFocus aria-label={t('profiles.name')} maxLength={255} className="min-w-0 max-w-48 flex-1" value={draft}
+                onChange={event => setDraft(event.target.value)}
+                onKeyDown={event => { if (event.key === 'Escape') setDraft(undefined) }} />
+            <Button size="sm" type="submit" disabled={saving || !draft.trim() || draft.trim() === profile.speakerLabel}>
+                {t('common.save')}
+            </Button>
+            <Button size="sm" type="button" variant="ghost" disabled={saving} onClick={() => setDraft(undefined)}>
+                {t('common.cancel')}
+            </Button>
+        </form>
+    )
+}
 
 function ProfilesPanel({ presetId }: { presetId: string }) {
     const t = useT()
@@ -622,7 +649,7 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
     const [selectedId, setSelectedId] = React.useState<string>()
     const [editing, setEditing] = React.useState<LivingMemoryProfileView>()
     const { data, error } = useLive('livingmemory.profiles', { presetId, keyword, page, pageSize: PAGE_SIZE })
-    const profile = data?.profiles.find(item => item.id === selectedId) ?? data?.profiles[0]
+    const profile = data?.profiles.find(item => item.speakerKey === selectedId) ?? data?.profiles[0]
 
     React.useEffect(() => {
         if (data && page > 1 && !data.profiles.length) {
@@ -642,13 +669,13 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                         <SlidingHighlight attribute="aria-current" className="rounded-lg bg-sidebar-accent" />
                         <ul className="space-y-0.5">
                             {data?.profiles.map(item => (
-                                <li key={item.id}>
-                                    <button type="button" data-profile-row aria-current={item.id === profile?.id ? 'true' : undefined}
-                                        onClick={() => setSelectedId(item.id)}
+                                <li key={item.speakerKey}>
+                                    <button type="button" data-profile-row aria-current={item.speakerKey === profile?.speakerKey ? 'true' : undefined}
+                                        onClick={() => setSelectedId(item.speakerKey)}
                                         className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:text-sidebar-accent-foreground aria-current:text-sidebar-accent-foreground focus-visible:-outline-offset-2">
                                         <SpeakerAvatar speaker={item} />
                                         <span className="min-w-0">
-                                            <span className="block text-sm font-medium [overflow-wrap:anywhere]">{profileName(item)}</span>
+                                            <span className="block text-sm font-medium [overflow-wrap:anywhere]">{item.speakerLabel}</span>
                                             <span className="block text-xs text-muted-foreground">{t('profiles.linkedCount', { count: item.linkedMemoryCount })}</span>
                                         </span>
                                     </button>
@@ -658,33 +685,43 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                     </div>
                     <Pager page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onChange={setPage} />
                 </nav>
-                <div key={profile?.id} className="min-w-0 overflow-y-auto @2xl:col-start-1 @2xl:row-start-1">
+                <div key={profile?.speakerKey} className="min-w-0 overflow-y-auto @2xl:col-start-1 @2xl:row-start-1">
                     {error && <Alert variant="destructive">{error}</Alert>}
                     {!error && !data && <Skeleton className="h-32 w-full" />}
                     {!error && data && !profile && <EmptyState title={t(keyword.trim() ? 'profiles.noMatch' : 'profiles.empty')} />}
                     {profile && (
                         <article className="livingmemory-profile space-y-4 pb-8">
                             <header className="flex flex-wrap items-center justify-between gap-4 px-1 pb-1">
-                                <div className="flex min-w-0 items-center gap-4">
+                                <div className="flex min-w-0 flex-1 basis-72 items-center gap-3">
                                     <SpeakerAvatar speaker={profile} />
-                                    <div className="min-w-0">
-                                        <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{profileName(profile)}</h1>
-                                        <p className="mt-1 text-xs tabular-nums text-muted-foreground">{t('field.updatedAt')} · {formatTime(profile.updatedAt)}</p>
+                                    <div className="min-w-0 flex-1">
+                                        <PersonName presetId={presetId} profile={profile} />
+                                        <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                                            {profile.accounts.map(account => (
+                                                <li key={JSON.stringify([account.platform, account.speakerId])} className="[overflow-wrap:anywhere]">
+                                                    {account.nickname && account.nickname !== profile.speakerLabel && account.nickname + ' · '}
+                                                    {account.platform} / {account.speakerId}
+                                                </li>
+                                            ))}
+                                        </ul>
                                     </div>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                    <Button size="sm" variant="outline" onClick={() => setEditing(profile)}>{t('common.edit')}</Button>
+                                    {profile.id && <Button size="sm" variant="outline" onClick={() => setEditing(profile)}>{t('common.edit')}</Button>}
                                     <Button size="sm" variant="outline" onClick={() => void callAction('livingmemory.regenerateProfile', {
                                         presetId, speakerKey: profile.speakerKey
                                     }).catch(report)}>{t('profiles.regenerate')}</Button>
-                                    <Button size="sm" variant="outline" onClick={() => void callAction('livingmemory.deleteProfile', { id: profile.id }).catch(report)}>
+                                    {profile.id && <Button size="sm" variant="outline" onClick={() => void callAction('livingmemory.deleteProfile', { id: profile.id! }).catch(report)}>
                                         {t('profiles.delete')}
-                                    </Button>
+                                    </Button>}
                                 </div>
                             </header>
                             <section className="livingmemory-profile-group">
-                                <h2 className="mb-3 text-sm font-semibold text-muted-foreground">{t('tab.profiles')}</h2>
-                                <p className="whitespace-pre-wrap text-base leading-8 [overflow-wrap:anywhere]">{profile.content}</p>
+                                <h2 className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-muted-foreground">
+                                    {t('tab.profiles')}
+                                    {profile.id && <span className="text-xs font-normal tabular-nums">{t('field.updatedAt')} · {formatTime(profile.updatedAt)}</span>}
+                                </h2>
+                                <p className="whitespace-pre-wrap text-base leading-8 [overflow-wrap:anywhere]">{profile.content || t('profiles.pending')}</p>
                             </section>
                             <section className="livingmemory-profile-group">
                                 <h2 className="mb-3 flex items-center justify-between gap-3 text-sm font-semibold text-muted-foreground">
@@ -746,7 +783,7 @@ function ProfileDialog({
         <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
             <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
                 <DialogHeader>
-                    <DialogTitle>{profileName(profile)}</DialogTitle>
+                    <DialogTitle>{profile.speakerLabel}</DialogTitle>
                     <DialogDescription>
                         {t('profiles.hint')}
                     </DialogDescription>
@@ -763,7 +800,7 @@ function ProfileDialog({
                     <Button
                         onClick={() =>
                             void callAction('livingmemory.updateProfile', {
-                                id: profile.id,
+                                id: profile.id!,
                                 content
                             })
                                 .then(onClose)

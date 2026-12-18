@@ -191,7 +191,13 @@ export class LivingMemoryRepository
     }
 
     async getSearchEntriesByPresetAndIds(presetId: string, ids: string[]) {
-        return this.withSourceLabels(await this.entries.getSearchEntriesByPresetAndIds(presetId, ids))
+        const entries = await this.entries.getSearchEntriesByPresetAndIds(presetId, ids)
+        const keys = [...new Set(entries.flatMap(entry => entry.speakerKeys))]
+        const people = keys.length ? await this.listPresetSpeakers(presetId, keys) : []
+        const names = new Map(people.map(person => [person.speakerKey, person.speakerLabel]))
+        return this.withSourceLabels(entries.map(({ speakerKeys, ...entry }) => ({
+            ...entry, speakerLabels: speakerKeys.map(key => names.get(key)!)
+        })))
     }
 
     appendMemories(

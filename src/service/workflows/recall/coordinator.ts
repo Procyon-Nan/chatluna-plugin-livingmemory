@@ -42,7 +42,8 @@ export class LivingMemoryRecallCoordinator {
         private readonly messageLog: RecallMessageLog,
         private readonly repository: RecallWorkflowRepository,
         private readonly agenticRecall: RecallAgenticExecutor,
-        private readonly logger: Pick<Logger, 'warn'>
+        private readonly logger: Pick<Logger, 'warn'>,
+        private readonly renderHistory: (messages: LivingMemoryTranscriptMessage[], presetId: string) => string | Promise<string> = renderLivingMemoryTranscript
     ) {}
 
     async queue(
@@ -82,7 +83,6 @@ export class LivingMemoryRecallCoordinator {
         }
 
         const recallScope = sourceId ? { ...scope, conversationId: sourceId } : scope
-        const input = renderLivingMemoryTranscript(chatHistory)
         const trace = new ModelTrace(record('记忆召回'))
         window.anchor = currentPosition
         const snapshotScope = snapshotScopeOf(scope, settings)
@@ -90,6 +90,7 @@ export class LivingMemoryRecallCoordinator {
         const done = this.tasks.run(scope.presetId, async presetSignal => {
             const signal = AbortSignal.any([controller.signal, presetSignal])
             try {
+                const input = await this.renderHistory(chatHistory, scope.presetId)
                 await this.snapshotUpdates.run(snapshotKey(snapshotScope), () =>
                     this.run(settings, recallScope, snapshotScope, input, signal, trace)
                 )

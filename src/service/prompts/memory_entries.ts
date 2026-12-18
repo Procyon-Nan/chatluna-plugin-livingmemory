@@ -12,8 +12,10 @@ function renderEntry(entry: ContextEntry, includeId: boolean, details: string[] 
     return [...lines, ...details, entry.sourceLabel, 'content:', entry.content].join('\n')
 }
 
-export function renderMemoriesForModel(entries: readonly ContextEntry[], includeIds = false) {
-    return entries.map(entry => renderEntry(entry, includeIds)).join(entrySeparator)
+export function renderMemoriesForModel(entries: readonly (ContextEntry & { speakerLabels?: string[] })[], includeIds = false) {
+    return entries.map(entry => renderEntry(entry, includeIds,
+        entry.speakerLabels?.length ? ['speakerLabels=' + JSON.stringify(entry.speakerLabels)] : []
+    )).join(entrySeparator)
 }
 
 export function renderDreamMemories(entries: readonly DreamPromptEntry[], speakers: readonly PresetSpeakerRecord[]) {

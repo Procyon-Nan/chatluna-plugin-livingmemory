@@ -146,17 +146,19 @@ export default class LivingmemoryService extends Service {
             this.repository,
             ctx.logger
         )
+        const formatter = new LivingMemoryMessageFormatter(this.repository.userProfiles)
         this.recallCoordinator = new LivingMemoryRecallCoordinator(
             config.subModel,
             this.history,
             this.repository,
             new LivingMemoryAgenticRecallExecutor(ctx, config, this.searchEngine),
-            ctx.logger
+            ctx.logger,
+            (messages, presetId) => formatter.renderRecall(messages, presetId)
         )
         this.extractionCoordinator = new LivingMemoryExtractionCoordinator(
             this.history,
             this.mutations,
-            new LivingMemoryMessageFormatter(),
+            formatter,
             new LivingMemoryExtractor(ctx, config.mainModel),
             this.presetPersona,
             ctx.logger,
@@ -171,12 +173,8 @@ export default class LivingmemoryService extends Service {
             history: this.history,
             recall: this.recallCoordinator,
             extraction: this.extractionCoordinator,
-            userProfiles: {
-                renderForSpeakers: async (presetId, keys) => {
-                    const index = await this.repository.userProfiles.byAccount(presetId)
-                    return this.userProfiles.renderForSpeakers(presetId, keys.flatMap(key => index.get(key)?.speakerKey ?? []))
-                }
-            },
+            userProfiles: this.userProfiles,
+            roster: this.repository.userProfiles,
             repository: this.repository,
             settingsOf: (...args) => routeSettings(ctx, ...args)
         })

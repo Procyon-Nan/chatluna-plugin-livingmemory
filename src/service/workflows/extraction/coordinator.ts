@@ -299,7 +299,7 @@ export class LivingMemoryExtractionCoordinator {
         signal: AbortSignal,
         trace: ModelTrace
     ): Promise<SavedExtraction | false | undefined> {
-        const payload = this.formatter.toExtractionPayload(messages)
+        const payload = await this.formatter.toExtractionPayload(messages, scope.presetId)
         const input = `${header}\n\n${payload.input}`
 
         const presetPrompt = await this.presetPersona.resolveOrGenerateCardText(

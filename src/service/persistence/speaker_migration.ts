@@ -32,12 +32,8 @@ async function migratePreset(db: LivingMemoryTransaction, presetId: string) {
         keys.set(row.speakerKey, conflict ? undefined : identity?.speakerKey)
         if (!identity) continue
         const key = identity.speakerKey
-        const previous = canonical.get(key)
-        const speakerAliases = [...new Set([
-            ...(previous?.speakerAliases ?? []), ...(row.speakerAliases ?? []), identity.speakerLabel
-        ])]
         canonical.set(key, {
-            ...row, ...identity, id: createPresetSpeakerId(presetId, key), speakerAliases
+            ...row, ...identity, id: createPresetSpeakerId(presetId, key)
         })
     }
 

@@ -40,7 +40,6 @@ const createHarness = (
         presetId?: string
         presets?: Record<string, { name: string }>
         speakerLabel?: string
-        speakerAliases?: string[]
         memories?: MemoryEntryWithSource[]
         userProfileMemoryLimit?: number
         existing?: boolean
@@ -69,9 +68,7 @@ const createHarness = (
                 presetId: 'preset-1',
                 speakerKey: '张三',
                 speakerLabel: options.speakerLabel ?? '张三',
-                speakerAliases: options.speakerAliases ?? ['张三'],
-                speakerId: 'user-1',
-                platform: 'test',
+                accounts: [{ platform: 'test', speakerId: 'user-1', nickname: '张三' }],
                 createdAt: now,
                 updatedAt: now
             }
@@ -152,10 +149,9 @@ it('accepts manual user profile content without a length limit', () => {
     )
 })
 
-it('matches Dream memories through a stable user identity old nickname', async () => {
+it('matches Dream memories through the person key after a rename', async () => {
     const harness = createHarness({
-        speakerLabel: '新昵称',
-        speakerAliases: ['张三', '新昵称']
+        speakerLabel: '新昵称'
     })
     const { result } = await harness.run([
         createProfileCall('我知道该用户正在准备考试。')

@@ -59,6 +59,7 @@ const indexSourceFields: (keyof MemoryEntryRecord)[] = [
     'updatedAt'
 ]
 const recallEntryFields: (keyof MemoryEntryRecord)[] = [
+    'speakerKeys',
     'id',
     'type',
     'content',

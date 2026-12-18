@@ -34,6 +34,7 @@ export interface LivingMemorySearchResult extends Pick<
   | 'updatedAt'
 > {
   sourceLabel: MemorySourceLabel
+  speakerLabels: string[]
 }
 
 export interface LivingMemorySearchDetailedResult extends LivingMemorySearchResult {
@@ -92,7 +93,7 @@ export interface LivingMemoryGetMessagesMemory {
 }
 
 export interface LivingMemoryTranscriptMessage {
-  identity?: { platform: string; speakerId: string; nickname?: string }
+  identity?: SpeakerAccount
   role: 'user' | 'assistant'
   speakerKey?: string
   speakerLabel: string
@@ -148,6 +149,11 @@ export interface UserProfileInput {
   content: string
 }
 
+export interface TurnSpeaker {
+  name: string | undefined
+  userId: string
+}
+
 export interface SpeakerAccount {
   platform: string
   speakerId: string
@@ -169,7 +175,6 @@ export interface MemorySpeaker {
   speakerLabel: string
   speakerId: string
   platform: string
-  speakerAliases?: string[]
   nickname?: string
 }
 

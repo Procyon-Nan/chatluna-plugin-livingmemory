@@ -2,8 +2,7 @@ import type {
     MemoryEntryRecord,
     MemoryEntryStatus,
     MemoryEntryType,
-    SpeakerAccount,
-    UserProfileRecord
+    PresetSpeakerRecord
 } from './memory.ts'
 
 export interface PageRequest {
@@ -26,7 +25,10 @@ export interface UserProfileListQuery extends PageRequest {
     keyword?: string
 }
 
-export type UserProfileListItem = UserProfileRecord & Pick<SpeakerAccount, 'speakerId' | 'platform'>
+export type UserProfileListItem = Pick<PresetSpeakerRecord, 'speakerKey' | 'speakerLabel' | 'accounts' | 'updatedAt'> & {
+    id: string | null
+    content: string
+}
 
 export interface PageResult<T> {
     items: T[]

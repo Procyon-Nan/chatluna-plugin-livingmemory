@@ -59,6 +59,7 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
             sentiment: entry.sentiment,
             importance: entry.importance,
             sourceLabel: entry.sourceLabel,
+            speakerLabels: entry.speakerLabels,
             createdAt: entry.createdAt,
             updatedAt: entry.updatedAt
         }))
@@ -101,6 +102,7 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
                 sentiment: entry.sentiment,
                 importance: entry.importance,
                 sourceLabel: entry.sourceLabel,
+                speakerLabels: entry.speakerLabels,
                 createdAt: entry.createdAt,
                 updatedAt: entry.updatedAt,
                 cosineScore: hit.cosineScore,

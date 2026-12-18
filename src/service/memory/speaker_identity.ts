@@ -5,7 +5,7 @@ const collapseWhitespace = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
 export const normalizeSpeakerLabel = collapseWhitespace
 
-export const normalizeSpeakerAliasKey = (speakerLabel: string) => {
+const normalizedName = (speakerLabel: string) => {
     return collapseWhitespace(speakerLabel).toLowerCase()
 }
 
@@ -32,17 +32,11 @@ export const resolveSpeakerKeysByLabels = (
     speakers: readonly {
         speakerKey: string
         speakerLabel: string
-        speakerAliases?: string[]
     }[]
 ) => {
     return normalizeSpeakerKeys(speakerLabels.map(label => {
-        const key = normalizeSpeakerAliasKey(label)
-        let matches = speakers.filter(speaker => normalizeSpeakerAliasKey(speaker.speakerLabel) === key)
-        if (!matches.length) {
-            matches = speakers.filter(speaker =>
-                speaker.speakerAliases?.some(alias => normalizeSpeakerAliasKey(alias) === key)
-            )
-        }
+        const key = normalizedName(label)
+        const matches = speakers.filter(speaker => normalizedName(speaker.speakerLabel) === key)
         const keys = new Set(matches.map(speaker => speaker.speakerKey))
         if (!keys.size) throw new MemoryInputError(`unknown speaker label: ${label}`)
         if (keys.size > 1) throw new MemoryInputError(`ambiguous speaker label: ${label}`)

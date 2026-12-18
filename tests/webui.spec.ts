@@ -469,3 +469,29 @@ it('uses the observed channel for extraction and never labels a shared conversat
         assert.equal(await formatTranscriptHeader(ctx, await dmHistory()), '以下是来自「联系人小林」（用户 ID：C）的聊天记录：')
     })
 })
+
+it('renames a person before profile generation and keeps the name in injection and search', async () => {
+    await withWebUI(async (_, repo, ui) => {
+        const presetId = 'preset-1'
+        const user = testSpeaker('账号昵称', '42')
+        const { speakerKey } = user
+        await repo.registerSpeakers(presetId, [user])
+        await ui.call('livingmemory.renameSpeaker', { presetId, speakerKey, name: '小林' })
+        const directory = await ui.read('livingmemory.profiles', { presetId, keyword: '账号昵称' }) as LivingMemoryProfilesSnapshot
+        assert.equal(directory.profiles[0].speakerLabel, '小林')
+        assert.equal(directory.profiles[0].id, null)
+        await repo.replaceUserProfile(presetId, { speakerKey, speakerLabel: '小林', content: '画像' })
+        await ui.call('livingmemory.renameSpeaker', { presetId, speakerKey, name: '林先生' })
+        await repo.registerSpeakers(presetId, [{ ...user, speakerLabel: '另一个昵称' }])
+        const [profile] = await repo.listUserProfilesByPreset(presetId)
+        assert.equal(profile.speakerLabel, '林先生')
+        const turn = await repo.userProfiles.resolveTurn(presetId,
+            new Map([[user.speakerKey, { name: '群名片', userId: user.speakerId }]]))
+        assert.match(turn.users, /群名片#42.*林先生/)
+        const memory = await repo.createMemory({ presetId, conversationId: 'c' },
+            { type: 'fact', content: '小林的旧记忆' }, [speakerKey])
+        const [match] = await repo.getSearchEntriesByPresetAndIds(presetId, [memory.id])
+        assert.deepEqual(match.speakerLabels, ['林先生'])
+        assert.equal(match.content, '小林的旧记忆')
+    })
+})
