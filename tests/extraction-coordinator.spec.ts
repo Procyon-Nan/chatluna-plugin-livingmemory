@@ -153,6 +153,7 @@ const createHarness = (
                     windowSpeakers
                 })
                 return {
+                    speakers: windowSpeakers,
                     memories: extracted.map((_entry, index) =>
                         createMemoryEntry(`extracted-${index}`)
                     ),

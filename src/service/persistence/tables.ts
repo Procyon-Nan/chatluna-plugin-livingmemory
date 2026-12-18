@@ -140,6 +140,7 @@ export function defineLivingMemoryTables(ctx: Context) {
       presetId: 'string(255)',
       speakerKey: 'string(255)',
       speakerLabel: 'string(255)',
+      accounts: { type: 'json', nullable: true, initial: null },
       speakerAliases: {
         type: 'json',
         nullable: true,

@@ -30,10 +30,7 @@ import {
     normalizeSourceConversationId
 } from './normalizers.ts'
 import type { LivingMemoryTransact, LivingMemoryTransaction } from './types.ts'
-import {
-    normalizeSpeakerKeys,
-    resolveScopeSpeakerKeys
-} from '../memory/speaker_identity.ts'
+import { normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
 
 const memoryEntryFields: (keyof MemoryEntryRecord)[] = [
     'id',
@@ -359,14 +356,14 @@ export class LivingMemoryEntryRepository {
     async createMemory(
         scope: MemoryScope,
         input: MemoryMutationInput,
-        speakerKeys?: string[]
+        speakerKeys: string[]
     ) {
         const record = this.buildMemoryEntry(
             scope,
             input,
             [],
             new Date(),
-            speakerKeys ?? resolveScopeSpeakerKeys(scope)
+            speakerKeys
         )
         await this.transact(async (database) => {
             await database.create('living_memory_entry', record)

@@ -344,7 +344,7 @@ export class LivingMemoryExtractionCoordinator {
             for (const warning of saved.warnings) {
                 this.logger.warn(`记忆提取索引同步延期，预设 ${scope.presetId}，${warning}`)
             }
-            const speakers = new Map(payload.speakers.map(speaker => [speaker.speakerKey, speaker]))
+            const speakers = new Map(saved.speakers.map(speaker => [speaker.speakerKey, speaker]))
             resultBatch = { memories: saved.memories, speakers }
             void trace.end({
                 status: 'ok',

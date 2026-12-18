@@ -169,7 +169,12 @@ export default class LivingmemoryService extends Service {
             history: this.history,
             recall: this.recallCoordinator,
             extraction: this.extractionCoordinator,
-            userProfiles: this.userProfiles,
+            userProfiles: {
+                renderForSpeakers: async (presetId, keys) => {
+                    const index = await this.repository.userProfiles.byAccount(presetId)
+                    return this.userProfiles.renderForSpeakers(presetId, keys.flatMap(key => index.get(key)?.speakerKey ?? []))
+                }
+            },
             repository: this.repository,
             settingsOf: (...args) => routeSettings(ctx, ...args)
         })

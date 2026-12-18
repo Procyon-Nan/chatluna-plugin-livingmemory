@@ -91,6 +91,7 @@ it('matches an entry by its keyword or content when the command searches text', 
 
 it('ignores archived entries and other presets when matching a user', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
+        await repository.registerSpeakers('preset-1', [testSpeaker('alice', 'alice', 'discord')])
         const speakerKey = createSpeakerKey('discord', 'alice')
         const kept = await repository.createMemory(
             { presetId: 'preset-1', conversationId: '' },
@@ -118,6 +119,7 @@ it('ignores archived entries and other presets when matching a user', async () =
 
 it('finds the profile of one platform user inside a preset', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
+        await repository.registerSpeakers('preset-1', [testSpeaker('alice', 'alice', 'discord')])
         await repository.replaceUserProfile('preset-1', {
             speakerKey: createSpeakerKey('discord', 'alice'),
             speakerLabel: 'alice',

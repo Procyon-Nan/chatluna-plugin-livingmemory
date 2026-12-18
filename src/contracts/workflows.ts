@@ -199,7 +199,7 @@ export interface ExtractionMemoryWriter {
         sourceOriginMessages: MemorySourceMessage[],
         extracted: AttributedMemoryItem[],
         windowSpeakers: ExtractionPayload['speakers']
-    ): Promise<{ memories: MemoryEntryRecord[]; warnings: string[] }>
+    ): Promise<{ memories: MemoryEntryRecord[]; warnings: string[]; speakers: Pick<PresetSpeakerRecord, 'speakerKey' | 'speakerLabel'>[] }>
 }
 
 /** 按消费方命名：画像生成需要的记忆查询，实现在记忆仓储。 */

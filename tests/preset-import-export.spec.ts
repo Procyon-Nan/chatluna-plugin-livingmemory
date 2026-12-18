@@ -29,6 +29,7 @@ it('copies preset data without moving source records', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const sourcePresetId = 'preset-source'
         const targetPresetId = 'preset-target'
+        await repository.registerSpeakers(sourcePresetId, [testSpeaker('Speaker', 'user-1')])
         const sourceMemory = await repository.createMemory(
             {
                 conversationId: 'conversation-source',
@@ -46,10 +47,9 @@ it('copies preset data without moving source records', async () => {
             speakerLabel: 'Speaker',
             content: 'source profile'
         })
-        await repository.registerSpeakers(sourcePresetId, [testSpeaker('Speaker', 'user-1')])
 
         const exported = await repository.exportPresetData(sourcePresetId)
-        assert.equal(exported.version, 7)
+        assert.equal(exported.version, 8)
         const sourceProfile = exported.userProfiles[0]
 
         await repository.importPresetData(targetPresetId, exported)
@@ -133,7 +133,7 @@ it('exports v7 and imports historical entries with obsolete metadata', async () 
         }
         await repository.importPresetData(presetId, data)
         const exported = await repository.exportPresetData(presetId)
-        assert.equal(exported.version, 7)
+        assert.equal(exported.version, 8)
         assert.equal(exported.entries[0].content, 'memory-1')
         assert.equal(
             Object.hasOwn(exported.entries[0], 'isConsolidated'),
@@ -149,12 +149,15 @@ it('rejects missing or incomplete identities without overwriting the target', as
         const user = testSpeaker('既有昵称')
         await repository.registerSpeakers('target', [user])
         const data = await repository.exportPresetData('target')
-        data.presetSpeakers[0].platform = null
+        const [person] = data.presetSpeakers
+        person.accounts.push(person.accounts[0])
+        await assert.rejects(repository.importPresetData('target', data), /重复账号/)
+        data.presetSpeakers[0].accounts = []
         await assert.rejects(repository.importPresetData('target', data), /身份缺失/)
         data.presetSpeakers = []
         data.entries.push({ ...createExportEntry('a', 1), speakerKeys: ['unknown'] })
         await assert.rejects(repository.importPresetData('target', data), /缺少用户身份/)
-        assert.equal((await repository.listPresetSpeakers('target'))[0].platform, 'onebot')
+        assert.equal((await repository.listPresetSpeakers('target'))[0].accounts[0].platform, 'onebot')
         assert.deepEqual(await repository.listEntriesByPreset('target'), [])
     })
 })
@@ -207,7 +210,7 @@ it('maps old and native conversation keys to actual target conversations and ign
             assert.equal(entry.sourceConversationId, samples[Number(entry.id)][1])
         }
         const exported = await repository.exportPresetData(presetId)
-        assert.equal(exported.version, 7)
+        assert.equal(exported.version, 8)
         assert.ok(exported.entries.every(entry => !Object.hasOwn(entry, 'sourceLabel')))
 
         // 模拟旧版已导入的数据；启动升级只改确定的旧键，不碰原生会话。
@@ -411,7 +414,9 @@ it('rolls back profile ID collisions within the same preset', async () => {
         })
         const file = await repo.exportPresetData('p')
         const other = testSpeaker('Bob')
-        Object.assign(file.presetSpeakers[0], other)
+        Object.assign(file.presetSpeakers[0], other, {
+            accounts: [{ platform: other.platform, speakerId: other.speakerId, nickname: other.speakerLabel }]
+        })
         file.userProfiles[0].speakerKey = other.speakerKey
         await assert.rejects(repo.importPresetData('p', file), /画像 ID 已属于其他用户/)
         assert.equal((await repo.listUserProfilesByPreset('p'))[0].speakerKey, user.speakerKey)

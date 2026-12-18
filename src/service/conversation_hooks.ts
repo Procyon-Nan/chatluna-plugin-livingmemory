@@ -22,7 +22,7 @@ interface LivingMemoryConversationHooksOptions {
     history: LivingMemoryChatHistory
     recall: LivingMemoryRecallCoordinator
     extraction: LivingMemoryExtractionCoordinator
-    userProfiles: LivingMemoryUserProfileService
+    userProfiles: Pick<LivingMemoryUserProfileService, 'renderForSpeakers'>
     repository: Pick<SnapshotRepository, 'getLatestSnapshotByScope'>
     settingsOf: (key: string, location?: Agent['options']['location'], routeId?: string, noticeSessionId?: string) => RouteSettings
 }

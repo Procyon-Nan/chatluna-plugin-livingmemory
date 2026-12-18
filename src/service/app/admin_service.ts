@@ -129,7 +129,7 @@ export class LivingMemoryAdminService {
         ])
         const byKey = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
         return filterUserProfileList(profiles.map(profile => {
-            const { speakerId, platform } = byKey.get(profile.speakerKey)!
+            const { speakerId, platform } = byKey.get(profile.speakerKey)!.accounts[0]
             return { ...profile, speakerId, platform }
         }), query)
     }
@@ -218,7 +218,9 @@ export class LivingMemoryAdminService {
         platform: string,
         userId: string
     ) {
-        const speakerKey = createSpeakerKey(platform, userId)
+        const person = (await this.deps.repository.userProfiles.byAccount(presetId)).get(createSpeakerKey(platform, userId))
+        if (!person) return []
+        const { speakerKey } = person
         return (
             await this.deps.repository.listActiveMemorySpeakerLinks(presetId, [
                 speakerKey
@@ -231,7 +233,9 @@ export class LivingMemoryAdminService {
         platform: string,
         userId: string
     ) {
-        const speakerKey = createSpeakerKey(platform, userId)
+        const person = (await this.deps.repository.userProfiles.byAccount(presetId)).get(createSpeakerKey(platform, userId))
+        if (!person) return undefined
+        const { speakerKey } = person
         return (
             await this.deps.repository.listUserProfilesBySpeakerKeys(presetId, [
                 speakerKey

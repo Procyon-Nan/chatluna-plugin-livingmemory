@@ -80,16 +80,6 @@ export const createPresetImportId = (
 export const normalizePresetSpeakerRecord = (
     record: PresetSpeakerTableRecord
 ): PresetSpeakerRecord => {
-    const aliases = record.speakerAliases ?? [record.speakerLabel]
-    const speakerAliases = aliases
-        .map((alias) => alias.trim())
-        .filter((alias) => alias.length > 0)
-    return {
-        ...record,
-        speakerKey: record.speakerKey.trim(),
-        speakerLabel: record.speakerLabel.trim(),
-        speakerAliases: [...new Set(speakerAliases)],
-        speakerId: record.speakerId!,
-        platform: record.platform!
-    }
+    const { id, presetId, speakerKey, speakerLabel, accounts, createdAt, updatedAt } = record
+    return { id, presetId, speakerKey, speakerLabel, accounts: accounts!, createdAt, updatedAt }
 }

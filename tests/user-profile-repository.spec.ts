@@ -19,7 +19,7 @@ it('reads one profile per speaker in request order and writes back to the same r
     })
 })
 
-it('records platform identities from extraction and preserves earlier nicknames on rename', async () => {
+it('keeps the person name stable when an account nickname changes', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const identity = { platform: 'onebot', speakerId: '42', speakerKey: createSpeakerKey('onebot', '42') }
         await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '原昵称' }])
@@ -28,11 +28,11 @@ it('records platform identities from extraction and preserves earlier nicknames 
         })
         await repository.registerSpeakers('p', [{ ...identity, speakerLabel: '小林', speakerAliases: ['曾用名'] }])
         const [speaker] = await repository.listPresetSpeakers('p')
-        assert.partialDeepStrictEqual(speaker, { ...identity, speakerLabel: '小林' })
+        assert.equal(speaker.speakerLabel, '原昵称')
         const [profile] = await repository.listUserProfilesByPreset('p')
-        assert.equal(profile.speakerLabel, '小林')
+        assert.equal(profile.speakerLabel, '原昵称')
         assert.equal(profile.speakerKey, identity.speakerKey)
-        assert.deepEqual(new Set(speaker.speakerAliases), new Set(['原昵称', '曾用名', '小林']))
+        assert.deepEqual(speaker.accounts, [{ platform: 'onebot', speakerId: '42', nickname: '小林' }])
     })
 })
 
@@ -84,5 +84,21 @@ it('isolates a legacy key shared by complete and incomplete identities', async (
         assert.deepEqual(await repo.listUserProfilesByPreset(presetId), [])
         const [backup] = await ctx.database.get('living_memory_identity_backup', { id: 'preset:' + presetId })
         assert.equal(JSON.parse(backup.data).profiles[0].content, '旧画像')
+    })
+})
+
+it('upgrades a previously migrated roster without changing its memory keys', async () => {
+    await withLivingMemoryRepository(async (ctx, repo) => {
+        const account = testSpeaker('原名', '42')
+        const presetId = 'existing'
+        await ctx.database.create('living_memory_identity_backup', { id: 'completed', data: '[]' })
+        await ctx.database.create('living_memory_preset_speaker', {
+            id: 'legacy', presetId, ...account, createdAt: new Date(), updatedAt: new Date()
+        })
+        await migrateSpeakerIdentities(ctx)
+        await migrateSpeakerIdentities(ctx)
+        const [person] = await repo.listPresetSpeakers(presetId)
+        assert.equal(person.speakerKey, account.speakerKey)
+        assert.deepEqual(person.accounts, [{ platform: 'onebot', speakerId: '42', nickname: '原名' }])
     })
 })

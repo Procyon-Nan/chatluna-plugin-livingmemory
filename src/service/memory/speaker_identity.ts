@@ -1,6 +1,5 @@
 import { MemoryInputError } from './errors.ts'
 import { createHash } from 'node:crypto'
-import type { MemoryScope } from '../../contracts/memory.ts'
 
 const collapseWhitespace = (value: string) => value.replace(/\s+/gu, ' ').trim()
 
@@ -14,13 +13,6 @@ export const createSpeakerKey = (platform: string, speakerId: string) => {
     return createHash('sha256')
         .update(`${platform.trim()}\u0000${speakerId.trim()}`)
         .digest('hex')
-}
-
-/** 调用方未显式给键时按 scope 身份推导默认关联键，应用层注册与仓储落库共用。 */
-export const resolveScopeSpeakerKeys = (scope: MemoryScope): string[] => {
-    const platform = scope.platform?.trim()
-    const speakerId = scope.userId?.trim()
-    return platform && speakerId ? [createSpeakerKey(platform, speakerId)] : []
 }
 
 export const normalizeSpeakerKeys = (

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Logger } from 'cordis'
 import { MemoryInputError, missingMemory } from '../memory/errors.ts'
 import type {
@@ -21,10 +22,7 @@ import type {
 } from '../../contracts/workflows.ts'
 import type { LivingMemoryRepository } from '../persistence/repository.ts'
 import { DEFAULT_MEMORY_IMPORTANCE } from '../memory/entry_fields.ts'
-import {
-    normalizeSpeakerKeys,
-    resolveScopeSpeakerKeys
-} from '../memory/speaker_identity.ts'
+import { normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 import { formatErrorDetails } from '../shared/utils.ts'
 import { LivingMemoryFactsCommittedError, withIndexWarning } from '../vector_index/errors.ts'
@@ -33,6 +31,7 @@ type MemoryFactRepository = Pick<
     LivingMemoryRepository,
     | 'appendMemories'
     | 'registerSpeakers'
+    | 'resolveScopeSpeakers'
     | 'listPresetSpeakers'
     | 'getEntryById'
     | 'getEntriesByPresetAndIds'
@@ -70,19 +69,21 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         windowSpeakers: ExtractionPayload['speakers']
     ) {
         return this.runPresetMutation(scope.presetId, async () => {
-            await this.repository.registerSpeakers(scope.presetId, windowSpeakers)
-            const records = await this.repository.appendMemories(
-                scope,
-                sourceOriginMessages,
-                extracted
-            )
+            const people = await this.repository.registerSpeakers(scope.presetId,
+                windowSpeakers.map(speaker => ({ ...speaker, speakerKey: randomUUID() })))
+            const records = await this.repository.appendMemories(scope, sourceOriginMessages,
+                extracted.map(item => ({
+                    ...item,
+                    speakerKeys: normalizeSpeakerKeys(item.speakerKeys.map(key => people.get(key)!.speakerKey))
+                })))
             const warnings = await this.syncCommittedMemoriesToIndex(
                 scope.presetId,
                 records,
                 [],
                 '提取'
             )
-            return { memories: records, warnings }
+            const speakers = windowSpeakers.map(speaker => people.get(speaker.speakerKey)!)
+            return { memories: records, warnings, speakers }
         })
     }
 
@@ -97,7 +98,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
             // 过期即失，宁可落库后进入 dirty 由对账修复，也不能丢轮次。
             this.vectorIndex.assertPresetReady(scope.presetId)
             const effectiveSpeakerKeys =
-                speakerKeys ?? resolveScopeSpeakerKeys(scope)
+                speakerKeys ?? await this.repository.resolveScopeSpeakers(scope)
             await this.requireSpeakers(scope.presetId, effectiveSpeakerKeys)
             const record = await this.repository.createMemory(
                 scope,

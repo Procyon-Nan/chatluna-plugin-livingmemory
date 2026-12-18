@@ -8,7 +8,7 @@ import {
     createPresetImportId,
     createPresetSpeakerId
 } from './normalizers.ts'
-import { normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
+import { createSpeakerKey, normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
 import { stableIdentity } from './speaker_migration.ts'
 import { normalizeMemorySourceOrigins } from '../memory/origins/source_origins.ts'
 
@@ -69,6 +69,11 @@ function validateImport(data: LivingMemoryPresetExport) {
         if (!row || !validId(row.speakerKey) || !validId(row.speakerLabel) || !dated(row) ||
             (row.speakerId != null && typeof row.speakerId !== 'string') || (row.platform != null && typeof row.platform !== 'string') ||
             (row.speakerAliases != null && !strings(row.speakerAliases))) throw new Error('导入文件包含格式错误的发言人。')
+        if (data.version === 8 && (!Array.isArray(row.accounts) || !row.accounts.length ||
+            row.accounts.some(account => !account || !validId(account.platform) ||
+                !validId(account.speakerId) || typeof account.nickname !== 'string'))) {
+            throw new Error('导入用户身份缺失或不匹配。')
+        }
     }
 }
 
@@ -189,19 +194,30 @@ function buildPresetImportRows(
     }
     const keys = new Map<string, string>()
     const identities = new Set<string>()
+    const accountKeys = new Set<string>()
     const presetSpeakerRows = data.presetSpeakers.map(speaker => {
-        const identity = stableIdentity(speaker)
-        if (!identity) throw new Error('导入用户身份缺失或不匹配：' + speaker.speakerKey)
-        const { speakerKey } = identity
+        const legacy = data.version < 8 ? stableIdentity(speaker) : undefined
+        if (data.version < 8 && !legacy) throw new Error('导入用户身份缺失或不匹配：' + speaker.speakerKey)
+        const speakerKey = legacy?.speakerKey ?? speaker.speakerKey.trim()
+        const speakerLabel = speaker.speakerLabel.trim()
+        const accounts = legacy
+            ? [{ platform: legacy.platform, speakerId: legacy.speakerId, nickname: speakerLabel }]
+            : speaker.accounts!.map(({ platform, speakerId, nickname }) => ({
+                platform: platform.trim(), speakerId: speakerId.trim(), nickname: nickname.trim()
+            }))
         if (keys.has(speaker.speakerKey) || identities.has(speakerKey)) {
             throw new Error('导入名册存在重复身份：' + speaker.speakerKey)
         }
         keys.set(speaker.speakerKey, speakerKey)
         identities.add(speakerKey)
+        for (const account of accounts) {
+            const key = createSpeakerKey(account.platform, account.speakerId)
+            if (accountKeys.has(key)) throw new Error('导入名册存在重复账号：' + account.speakerId)
+            accountKeys.add(key)
+        }
         return {
-            ...identity, id: createPresetSpeakerId(targetPresetId, speakerKey),
-            presetId: targetPresetId,
-            speakerAliases: [...new Set([...(speaker.speakerAliases ?? []), identity.speakerLabel])],
+            id: createPresetSpeakerId(targetPresetId, speakerKey),
+            presetId: targetPresetId, speakerKey, speakerLabel, accounts,
             createdAt: new Date(speaker.createdAt), updatedAt: new Date(speaker.updatedAt)
         }
     })

@@ -110,7 +110,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         params: Schema.object({ presetId: Schema.string().required() }),
         get: async ({ presetId }: { presetId: string }) => {
             const speakers = await ui.admin.listPresetSpeakers(presetId)
-            return speakers.map(({ speakerKey, speakerLabel, platform, speakerId }) => ({ speakerKey, speakerLabel, platform, speakerId }))
+            return speakers.map(({ speakerKey, speakerLabel, accounts: [{ platform, speakerId }] }) => ({ speakerKey, speakerLabel, platform, speakerId }))
         },
         refreshOn
     })
