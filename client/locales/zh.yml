@@ -2,7 +2,7 @@ preset.current: 预设：{name}
 preset.none: 无
 nativeMemory.title: 检测到您已同时启动原生 memory 插件
 nativeMemory.description: LivingMemory 和原生 memory 插件在功能上较为相似，建议仅启用其中一个。
-nativeMemory.risk: 否则可能会带来额外的 token 开销或其他未知问题。
+nativeMemory.risk: 同时启用时，两个插件会分别提取和注入记忆，增加模型调用和上下文开销。
 nativeMemory.close: 本次关闭
 nativeMemory.neverShow: 我知道了，且以后不再提示
 preset.actions: 预设操作
@@ -11,7 +11,7 @@ transfer.export: 导出记忆
 transfer.import: 导入记忆
 transfer.confirmTitle: 导入到「{target}」？
 transfer.preview: 文件导出自「{source}」，包含 {entries} 条记忆、{profiles} 份画像和 {speakers} 位说话者。
-transfer.merge: 相同 ID 的记忆和同一说话者的画像会被覆盖，其他记忆保留。
+transfer.merge: 导入会覆盖 ID 匹配的记忆，保留其他记忆。用户画像按本地账号绑定关系合并。
 transfer.confirm: 确认导入
 transfer.invalid: 无法识别该文件。请选择 LivingMemory 导出的 JSON 文件（格式版本 1–8）。
 transfer.imported: 已导入到「{target}」：{entries} 条记忆、{profiles} 份画像、{speakers} 位说话者。
@@ -24,7 +24,7 @@ guide.start: 第一次使用
 guide.intro: 先配置模型、选好要记录的对话，再用一条记忆试试检索。下面也说明了机器人何时提取记忆、何时想起它，以及 Dream 如何整理已有的记忆。
 common.contents: 本页目录
 guide.models.title: 配置模型
-guide.models.text: 在「插件配置 → 模型配置」选择模型。主模型需要支持工具调用，用于提取和整理记忆、更新人物画像和人设卡。召回模型判断当前聊天是否需要查找记忆。嵌入模型将记忆和查询文本转换为向量，供插件比较语义相似度。重排序模型是可选的：它根据查询与每条候选记忆的相关性，重新排列检索结果。点「保存设置」后，这些选择对当前插件实例的所有预设生效。
+guide.models.text: 在「插件配置 → 模型配置」选择模型。主模型需要支持工具调用，用于提取和整理记忆、更新人物画像和人设卡。召回模型也需要支持工具调用，用于检索记忆和更新快照。嵌入模型将记忆和查询文本转换为向量，供插件比较语义相似度。还可选用重排序模型，根据查询与候选记忆的相关性调整检索结果的顺序。点「保存设置」后，这些选择对当前插件实例的所有预设生效。
 guide.openSettings: 打开插件配置
 guide.rules.title: 选择在哪些对话中自动提取记忆
 guide.rules.text: 在「对话规则 → 能力 → LivingMemory」设置「从聊天中提取记忆的间隔」，默认是 60 条聊天消息。要只在某个群或某位用户的私聊中自动提取，把全局间隔设为 0，再把对应群或用户私聊规则的间隔设为 60。

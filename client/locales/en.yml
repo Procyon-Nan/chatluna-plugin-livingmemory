@@ -2,14 +2,14 @@ preset.current: "Preset: {name}"
 preset.none: None
 nativeMemory.title: The built-in memory plugin is also running
 nativeMemory.description: LivingMemory and the built-in memory plugin have similar features. We recommend enabling only one.
-nativeMemory.risk: Running both may use extra tokens or cause unexpected issues.
+nativeMemory.risk: Both plugins extract and inject memories, increasing model calls and context use.
 nativeMemory.close: Dismiss for now
 nativeMemory.neverShow: Got it, don’t show this again
 transfer.export: Export memories
 transfer.import: Import memories
 transfer.confirmTitle: 'Import into “{target}”?'
 transfer.preview: 'Export from “{source}”: {entries} memories, {profiles} profiles and {speakers} speakers.'
-transfer.merge: Memories with matching IDs and profiles for the same speaker will be replaced. Other memories are kept.
+transfer.merge: Imported memories replace those with matching IDs. Other memories are kept. Profiles are merged according to local account links.
 transfer.confirm: Confirm import
 transfer.invalid: Choose a JSON file exported by LivingMemory (format versions 1–8).
 transfer.imported: 'Imported into “{target}”: {entries} memories, {profiles} profiles and {speakers} speakers.'
@@ -145,7 +145,7 @@ guide.start: Getting started
 guide.intro: Choose your models and conversations, then try a search with one memory. The following sections explain when the bot saves and recalls memories, how to use profiles, and how Dream organizes existing memories.
 common.contents: On this page
 guide.models.title: Choose your models
-guide.models.text: Under Plugin configuration → Model configuration, choose a main model that supports tool calls. It extracts and organizes memories and updates user profiles and persona cards. The recall model decides whether to look up memories. The embedding model converts memories and queries into vectors so the plugin can compare their meanings. An optional reranker reorders the candidate memories by their relevance to the query. Select Save settings to apply these choices to all presets in this plugin instance.
+guide.models.text: Under Plugin configuration → Model configuration, choose a main model that supports tool calls. It extracts and organizes memories and updates user profiles and persona cards. The recall model also needs tool calling to search memories and update snapshots. The embedding model converts memories and queries into vectors so the plugin can compare their meanings. An optional reranker reorders the candidate memories by their relevance to the query. Select Save settings to apply these choices to all presets in this plugin instance.
 guide.openSettings: Open plugin configuration
 guide.rules.title: Choose which conversations use automatic extraction
 guide.rules.text: Open Conversation rules → Capabilities → LivingMemory and set the extraction interval. The default is 60 chat messages. To enable automatic extraction in just one group or one user’s private chat, set the global interval to 0 and the interval for that group or private chat to 60.
