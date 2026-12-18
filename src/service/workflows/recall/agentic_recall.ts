@@ -84,6 +84,7 @@ const createRecallTools = (options: {
     searchEngine: Pick<LivingMemorySearchEngine, 'searchMemories'>
     rules: RecallRule
     scope: MemoryScope
+    signal: AbortSignal
     snapshotLines: readonly string[]
     saveSnapshot: (content: string) => Promise<void>
 }): LivingMemoryLoopTool[] => {
@@ -100,7 +101,7 @@ const createRecallTools = (options: {
                     : undefined
                 const results = await searchEngine.searchMemories(
                     scope.presetId,
-                    { ...input, memoryTypes: ['all'], memoryStatus: 'active' },
+                    { ...input, memoryTypes: ['all'], memoryStatus: 'active', signal: options.signal },
                     conversationId
                 )
                 return results.length === 0
@@ -166,6 +167,7 @@ export class LivingMemoryAgenticRecallExecutor {
                 searchEngine: this.searchEngine,
                 rules,
                 scope,
+                signal,
                 snapshotLines,
                 saveSnapshot
             }),

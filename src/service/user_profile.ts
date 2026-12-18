@@ -142,7 +142,7 @@ export class LivingMemoryUserProfileService {
         )
         const assistantLabel = resolvePresetAssistantLabel(this.ctx, presetId)
         // 主模型不可用时整次生成失败，不逐个说话者记录失败。
-        await this.ctx.ai.chat(this.config.mainModel).bind()
+        await this.ctx.ai.chat(this.config.mainModel).bind({ signal })
         signal.throwIfAborted()
         const presetPrompt =
             await this.presetPersona.resolveOrGenerateCardText(presetId)

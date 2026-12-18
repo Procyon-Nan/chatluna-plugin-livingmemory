@@ -1,7 +1,7 @@
-import { addAbortListener } from 'node:events'
+import { invokeChat } from '../../model.ts'
+import type { ModelTrace } from '../../trace_memory.ts'
 import type { ChatSpecMessage, ToolSpec } from '@chatluna/ai'
 import { estimateChatTokens } from '@chatluna/ai-degradations'
-import type {} from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
 import { buildDreamHistorySummaryPrompts } from '../../../prompts/dream.ts'
 import { formatXmlBlock } from '../../../prompts/prompt_format.ts'
@@ -24,7 +24,8 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
     constructor(
         private readonly ctx: Context,
         private readonly model: string,
-        private readonly system: string
+        private readonly system: string,
+        private readonly trace: ModelTrace | undefined
     ) {}
 
     /** 记录上一轮模型上报的输入量；缺失或无效时保留上一次有效值。 */
@@ -52,16 +53,15 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
     async prepareMessages(
         maxTokenLimit: number,
         tools: readonly ToolSpec[],
-        signal?: AbortSignal
+        signal: AbortSignal
     ): Promise<readonly ChatSpecMessage[]> {
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         if (
             this.inputTokens !== undefined &&
             this.inputTokens >= dreamCompressionThreshold
         ) {
             await this.summarizeEarlierBatches(signal)
         }
-        signal?.throwIfAborted()
         const tokens = estimateChatTokens({ system: this.system, messages: this.messages, tools }, this.model)
         if (tokens > maxTokenLimit) {
             throw new Error(`Dream 输入超过模型可用预算：${tokens} tokens。`)
@@ -69,7 +69,7 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
         return this.messages
     }
 
-    private async summarizeEarlierBatches(signal?: AbortSignal) {
+    private async summarizeEarlierBatches(signal: AbortSignal) {
         if (this.batchStart === 0) {
             throw new Error(
                 '当前 Dream 批次已达到 200k，且没有可压缩的更早批次。'
@@ -77,17 +77,13 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
         }
         const earlier = this.messages.slice(0, this.batchStart)
         const prompt = buildDreamHistorySummaryPrompts(JSON.stringify(earlier))
-        signal?.throwIfAborted()
-        const run = this.ctx.chatluna.chat({
+        const fold = await invokeChat(this.ctx, {
             model: this.model,
+            signal,
+            trace: this.trace,
             system: prompt.systemPrompt,
-            messages: [
-                { role: 'user', content: textBlocks(prompt.inputPrompt) }
-            ]
+            messages: [{ role: 'user', content: textBlocks(prompt.inputPrompt) }]
         })
-        using cancellation = signal && addAbortListener(signal, () => run.abort(signal.reason))
-        const fold = await run
-        signal?.throwIfAborted()
         const summary = fold.text.trim()
         if (!summary) {
             throw new Error('Dream 历史压缩未返回有效摘要。')

@@ -1,5 +1,4 @@
 import { modelMemoryIds, withModelMemoryIds, type MemoryIdSource } from '../../../memory/model_ids.ts'
-import type {} from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
 import type { PresetSpeakerRecord } from '../../../../contracts/memory.ts'
 import {
@@ -36,7 +35,7 @@ interface DreamSessionRunInput {
     speakers: readonly PresetSpeakerRecord[]
     state: DreamSessionState
     tools: readonly LivingMemoryLoopTool[]
-    signal?: AbortSignal
+    signal: AbortSignal
     loadBatch?: ((batch: DreamBatch) => Promise<
         | { entries: DreamBatch['entries']; speakers: PresetSpeakerRecord[] }
         | undefined
@@ -48,13 +47,12 @@ interface DreamSessionRunInput {
  */
 export async function runDreamSession(input: DreamSessionRunInput) {
     const { ctx, model, maxTokenLimit, state, tools, signal } = input
-    signal?.throwIfAborted()
     const systemPrompt = buildDreamSystemPrompt(
         input.assistantLabel,
         input.presetPrompt,
         state.mode
     )
-    const history = new DreamSessionHistory(ctx, model, systemPrompt)
+    const history = new DreamSessionHistory(ctx, model, systemPrompt, state.trace)
     const loop = new LivingMemoryToolLoop({
         ctx,
         model,
@@ -64,15 +62,15 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         trace: state.trace,
         history,
         maxTokenLimit,
-        ...(signal === undefined ? {} : { signal })
+        signal
     })
 
     while (advanceDreamBatch(state) !== undefined) {
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         let speakers = input.speakers
         if (input.loadBatch) {
             const refreshed = await input.loadBatch(state.currentBatch!)
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             if (refreshed === undefined) {
                 state.untouchedSeedIds.push(state.currentBatch!.seedMemoryId!)
                 state.currentBatch = undefined
@@ -89,15 +87,15 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         }
         const batch = state.currentBatch!
         const entries = await withSourceLabels(ctx, batch.entries)
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         const modelEntries = await withModelMemoryIds(input.repository, input.presetId, entries)
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         history.startBatch(buildDreamMemoryBatchPrompt(modelEntries, speakers))
         state.trace?.beginGroup(batch.entries, speakers)
 
         let ineffectiveRounds = 0
         for (let round = 1; round <= maxBatchRounds; round++) {
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             let feedback = '请继续处理当前批次。'
             // 只要工具成功执行，本轮即有效，包括重复操作。
             let effective = false
@@ -105,10 +103,10 @@ export async function runDreamSession(input: DreamSessionRunInput) {
                 const successfulTools = await loop.runRound(round)
                 effective = successfulTools.length > 0
             } catch (error) {
-                signal?.throwIfAborted()
+                signal.throwIfAborted()
                 feedback = `本轮模型请求或工具执行失败：${formatErrorDetails(error)}`
             }
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
 
             const pendingAfter = pendingDreamMemoryIds(state)
             ineffectiveRounds = effective ? 0 : ineffectiveRounds + 1

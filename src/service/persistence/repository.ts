@@ -77,10 +77,6 @@ export class LivingMemoryRepository
         return this.changed(this.presetPersonas.upsertPresetPersona(input))
     }
 
-    deletePresetPersona(presetId: string) {
-        return this.changed(this.presetPersonas.deletePresetPersona(presetId))
-    }
-
     /**
      * 运行期仓储事务的入口。单连接数据库无法并发开启事务，因此这些事务共用一条
      * 串行链；这是驱动限制的变通，不是一致性机制本身——一致性来自事务边界，

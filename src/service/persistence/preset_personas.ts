@@ -50,10 +50,4 @@ export class LivingMemoryPresetPersonaRepository {
             { ...input, updatedAt: new Date() }
         ])
     }
-
-    async deletePresetPersona(presetId: string): Promise<void> {
-        await this.database.remove('living_memory_preset_persona', {
-            presetId
-        })
-    }
 }

@@ -13,6 +13,7 @@ export type LivingMemorySearchMemoryType = (typeof livingMemorySearchMemoryTypes
 export type MemorySearchStatus = MemoryEntryStatus | 'all'
 
 export interface LivingMemorySearchInput {
+  signal?: AbortSignal
   searchTexts: string[]
   searchKeywords?: string[]
   memoryTypes: LivingMemorySearchMemoryType[]

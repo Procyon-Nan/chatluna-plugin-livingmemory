@@ -9,13 +9,13 @@ export async function buildPostExtractionDreamBatches(
     seeds: MemoryEntryRecord[],
     repository: Pick<LivingMemoryRepository, 'getEntriesByPresetAndIds'>,
     search: Pick<LivingMemorySearchEngine, 'searchMemoriesDetailed'>,
-    signal?: AbortSignal
+    signal: AbortSignal
 ) {
     const seedById = new Map(seeds.map((entry) => [entry.id, entry]))
     const groups: { seedMemoryId: string; memoryIds: string[] }[] = []
     const untouchedSeedIds: string[] = []
     for (const id of memoryIds) {
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         const seed = seedById.get(id)
         if (seed === undefined || seed.status !== 'active') {
             untouchedSeedIds.push(id)
@@ -24,6 +24,7 @@ export async function buildPostExtractionDreamBatches(
         const hits = await search.searchMemoriesDetailed(
             presetId,
             {
+                signal,
                 searchTexts: [seed.content],
                 searchKeywords: [],
                 memoryTypes: ['all'],
@@ -32,7 +33,7 @@ export async function buildPostExtractionDreamBatches(
             undefined,
             memoryIds
         )
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         if (hits.length === 0) {
             untouchedSeedIds.push(id)
             continue

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Context } from 'cordis'
-import { ModelError, NoModelError } from '@chatluna/ai'
-import type {} from '@chatluna/ai-runtime'
+import { ModelError } from '@chatluna/ai'
 import type {
     PresetPersonaCardInfo,
     PresetPersonaRecord,
@@ -11,6 +10,8 @@ import type {
 import type { LivingMemoryConfig } from '../../contracts/workflows.ts'
 import { personaCardResultTool } from '../prompts/memory_tools.ts'
 import { buildPersonaCardPrompts } from '../prompts/persona_card.ts'
+import { getModelSkipReason } from '../workflows/model.ts'
+import { PresetTasks } from '../workflows/preset_tasks.ts'
 import { invokeStructuredOutput } from '../workflows/structured_output.ts'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 import { resolvePresetPrompt } from './helpers.ts'
@@ -35,7 +36,6 @@ interface PresetPersonaRepository {
         deletedLines: number
         usedRawFallback: boolean
     }): Promise<void>
-    deletePresetPersona(presetId: string): Promise<void>
 }
 
 interface PersonaCardOutcome {
@@ -56,9 +56,10 @@ interface PersonaCardOutcome {
  * 的预设不被写回。
  */
 export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
+    // 提取、整理和画像更新共享生成请求，取消由预设统一管理。
+    readonly tasks = new PresetTasks()
     private readonly generating = new Map<string, Promise<string>>()
     private readonly writes = new SerialTaskQueue()
-    private readonly clearEpochs = new Map<string, number>()
 
     constructor(
         private readonly ctx: Context,
@@ -70,31 +71,26 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
      * 按预设 id 取卡片：手工卡片与原文哈希一致的自动卡片直接返回，否则生成
      * 并落库。同一预设的并发生成合并为一次。
      */
-    async resolveOrGenerateCardText(presetId: string): Promise<string> {
-        const epoch = this.getClearEpoch(presetId)
-        const raw = await resolvePresetPrompt(this.ctx, presetId)
-        const rawHash = hashPresetText(raw)
-        const stored = await this.repository.getPresetPersona(presetId)
-        if (
-            stored != null &&
-            (stored.source === 'manual' || stored.rawHash === rawHash)
-        ) {
-            return stored.card
-        }
+    resolveOrGenerateCardText(presetId: string): Promise<string> {
+        return this.tasks.run(presetId, async signal => {
+            const raw = resolvePresetPrompt(this.ctx, presetId)
+            const rawHash = hashPresetText(raw)
+            const stored = await this.repository.getPresetPersona(presetId)
+            signal.throwIfAborted()
+            if (stored && (stored.source === 'manual' || stored.rawHash === rawHash)) {
+                return stored.card
+            }
 
-        // 读取原文或数据库期间已清空，旧请求不会再占用新一代的生成槽。
-        if (this.getClearEpoch(presetId) !== epoch) return raw
-        const pending = this.generating.get(presetId)
-        if (pending !== undefined) {
-            return await pending
-        }
-        const task = this.generate(presetId, raw, rawHash, epoch)
-        this.generating.set(presetId, task)
-        try {
-            return await task
-        } finally {
-            if (this.generating.get(presetId) === task) this.generating.delete(presetId)
-        }
+            const pending = this.generating.get(presetId)
+            if (pending) return pending
+            const task = this.generate(presetId, raw, rawHash, signal)
+            this.generating.set(presetId, task)
+            try {
+                return await task
+            } finally {
+                this.generating.delete(presetId)
+            }
+        })
     }
 
     /**
@@ -103,7 +99,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
      */
     async readCard(presetId: string): Promise<string> {
         const stored = await this.repository.getPresetPersona(presetId)
-        return stored?.card ?? (await resolvePresetPrompt(this.ctx, presetId))
+        return stored?.card ?? resolvePresetPrompt(this.ctx, presetId)
     }
 
     /**
@@ -112,11 +108,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
      */
     async listCards(): Promise<PresetPersonaCardInfo[]> {
         const stored = await this.repository.listPresetPersonas()
-        return await Promise.all(
-            stored.map(async (record) =>
-                toCardInfo(record, await this.isStale(record))
-            )
-        )
+        return stored.map(record => toCardInfo(record, this.isStale(record)))
     }
 
     /**
@@ -129,17 +121,13 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
         const record = await this.repository.getPresetPersona(presetId)
         return record == null
             ? undefined
-            : toCardInfo(record, await this.isStale(record))
+            : toCardInfo(record, this.isStale(record))
     }
 
     /** 手工卡片保留编辑时的原文哈希，用于识别预设后续变动。 */
-    private async isStale(record: PresetPersonaRecord): Promise<boolean> {
-        if (record.source !== 'manual') {
-            return false
-        }
-
-        const raw = await resolvePresetPrompt(this.ctx, record.presetId)
-        return hashPresetText(raw) !== record.rawHash
+    private isStale(record: PresetPersonaRecord) {
+        return record.source === 'manual' &&
+            hashPresetText(resolvePresetPrompt(this.ctx, record.presetId)) !== record.rawHash
     }
 
     /**
@@ -155,7 +143,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
             throw new Error('persona card must not be empty')
         }
 
-        await this.writes.run(trimmedId, async () => {
+        await this.tasks.run(trimmedId, () => this.writes.run(trimmedId, async () => {
             const stored = await this.repository.getPresetPersona(trimmedId)
             await this.repository.upsertPresetPersona({
                 presetId: trimmedId,
@@ -166,62 +154,42 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
                 deletedLines: 0,
                 usedRawFallback: false
             })
-        })
+        }))
     }
 
     /**
      * 丢弃当前卡片（含手工卡片）并按当前预设原文重新生成。生成成功后才替换
      * 落库行；模型侧失败时抛错，落库行保持原状。
      */
-    async regenerateCard(presetId: string): Promise<void> {
-        const epoch = this.getClearEpoch(presetId)
-        const raw = await resolvePresetPrompt(this.ctx, presetId)
-        const outcome = await this.prune(raw, presetId)
-        if (outcome.failure !== null) {
-            throw new Error(`人设卡片生成失败：${outcome.failure}`)
-        }
-
-        const rawHash = hashPresetText(raw)
-        await this.writes.run(presetId, async () => {
-            if (this.getClearEpoch(presetId) === epoch) {
-                await this.persistGenerated(presetId, rawHash, outcome)
+    regenerateCard(presetId: string): Promise<void> {
+        return this.tasks.run(presetId, async signal => {
+            const raw = resolvePresetPrompt(this.ctx, presetId)
+            const outcome = await this.prune(raw, presetId, signal)
+            if (outcome.failure !== null) {
+                throw new Error(`人设卡片生成失败：${outcome.failure}`)
             }
+
+            await this.writes.run(presetId, () => {
+                signal.throwIfAborted()
+                return this.persistGenerated(presetId, hashPresetText(raw), outcome)
+            })
         })
-    }
-
-    /**
-     * 删除预设卡片（含手工卡片），随清空预设数据执行。推进清空纪元，清空前
-     * 发起的生成落库时比对失败即放弃写入，不在清空后的预设上写回卡片。
-     */
-    async clearCard(
-        presetId: string,
-        remove: () => Promise<void> = () => this.repository.deletePresetPersona(presetId)
-    ): Promise<void> {
-        this.generating.delete(presetId)
-        this.clearEpochs.set(presetId, this.getClearEpoch(presetId) + 1)
-        await this.writes.run(presetId, remove)
-    }
-
-    private getClearEpoch(presetId: string): number {
-        return this.clearEpochs.get(presetId) ?? 0
     }
 
     private async generate(
         presetId: string,
         raw: string,
         rawHash: string,
-        epoch: number
+        signal: AbortSignal
     ): Promise<string> {
-        const outcome = await this.prune(raw, presetId)
+        const outcome = await this.prune(raw, presetId, signal)
         if (outcome.failure !== null) {
             return outcome.card
         }
 
-        return await this.writes.run(presetId, async () => {
-            if (this.getClearEpoch(presetId) !== epoch) {
-                return outcome.card
-            }
+        return this.writes.run(presetId, async () => {
             const stored = await this.repository.getPresetPersona(presetId)
+            signal.throwIfAborted()
             if (stored?.source === 'manual') {
                 return stored.card
             }
@@ -252,7 +220,8 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
      */
     private async prune(
         raw: string,
-        presetId: string
+        presetId: string,
+        signal: AbortSignal
     ): Promise<PersonaCardOutcome> {
         const lines = splitLines(raw)
         const fallback = (failure: string): PersonaCardOutcome => ({
@@ -263,7 +232,8 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
             failure
         })
 
-        if (!(await this.isModelAvailable())) {
+        const model = this.config.mainModel
+        if (await getModelSkipReason(this.ctx, model, signal)) {
             this.ctx.logger.warn(`人设卡片生成失败，预设 ${presetId}，模型加载失败`)
             return fallback('模型不可用')
         }
@@ -272,7 +242,8 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
         try {
             structuredResult = await invokeStructuredOutput({
                 ctx: this.ctx,
-                model: this.config.mainModel,
+                model,
+                signal,
                 tool: personaCardResultTool,
                 ...buildPersonaCardPrompts({ lines }),
                 validateResult: ({ deletedLineNumbers }) => {
@@ -285,6 +256,7 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
                 }
             })
         } catch (error) {
+            signal.throwIfAborted()
             if (!(error instanceof ModelError)) throw error
             this.ctx.logger.warn(`人设卡片生成失败，预设 ${presetId}，模型调用失败 %o`, error)
             return fallback('模型调用失败')
@@ -340,20 +312,6 @@ export class LivingMemoryPresetPersonaService implements PresetPersonaResolver {
             deletedLines,
             usedRawFallback: false,
             failure: null
-        }
-    }
-
-    private async isModelAvailable() {
-        const modelId = this.config.mainModel?.trim()
-        if (modelId == null || modelId.length === 0) {
-            throw new Error('persona card model is not configured')
-        }
-        try {
-            await this.ctx.ai.chat(modelId).bind()
-            return true
-        } catch (error) {
-            if (error instanceof NoModelError) return false
-            throw error
         }
     }
 }

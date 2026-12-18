@@ -1,10 +1,8 @@
-import { addAbortListener } from 'node:events'
 import { schemasteryToJsonSchemaNode } from '@chatluna/schema'
 import { isRecord } from '@chatluna/utils/object'
 import type { Context } from 'cordis'
-import { ModelError, type ChatSpecMessage, type ChatToolCallBlock } from '@chatluna/ai'
-import type { ChatResult } from '@chatluna/ai-runtime/ops'
-import type {} from '@chatluna/core'
+import type { ChatSpecMessage, ChatToolCallBlock } from '@chatluna/ai'
+import { invokeChat } from './model.ts'
 import type { LivingMemoryToolDoc } from '../prompts/memory_tools.ts'
 import type { ModelTrace } from './trace_memory.ts'
 import { textBlocks } from './tool_call.ts'
@@ -16,9 +14,9 @@ interface StructuredOutputOptions<T> {
     tool: LivingMemoryToolDoc<T>
     systemPrompt: string
     inputPrompt: string
-    model?: string
+    model: string
     trace?: ModelTrace | undefined
-    signal?: AbortSignal
+    signal: AbortSignal
     /** 上下文级校验：返回字符串表示拒绝原因，返回 undefined 表示接受。 */
     validateResult?: (value: T) => string | undefined
     /** 数组被错误地写成字符串时，在修正提示里点名该字段。 */
@@ -59,20 +57,15 @@ export async function invokeStructuredOutput<T>(
     const input: ChatSpecMessage = { role: 'user', content: textBlocks(options.inputPrompt) }
     let messages = [input]
     for (let attempt = 1; ; attempt++) {
-        signal?.throwIfAborted()
-        const run = options.ctx.chatluna.chat({
-            ...options.trace?.dispatch,
-            system: options.systemPrompt, messages, toolSpecs, toolChoice: 'required',
-            ...(options.model === undefined ? {} : { model: options.model })
+        const fold = await invokeChat(options.ctx, {
+            model: options.model,
+            trace: options.trace,
+            signal,
+            system: options.systemPrompt,
+            messages,
+            toolSpecs,
+            toolChoice: 'required'
         })
-        using cancellation = signal && addAbortListener(signal, () => run.abort(signal.reason))
-        let fold: ChatResult
-        try {
-            fold = await run
-        } finally {
-            signal?.throwIfAborted()
-        }
-        if (fold.finish.kind === 'error' || fold.finish.kind === 'aborted') throw new ModelError(fold.finish.failure)
         const submission = readSubmission(options, fold.toolCalls)
         if (submission.parseError === null || attempt === structuredOutputMaxModelCalls) return submission
         const correction = `提交失败：${submission.parseError}。请调用 ${tool.name} 一次，通过工具参数提交结果。`

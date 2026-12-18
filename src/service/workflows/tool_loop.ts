@@ -1,6 +1,6 @@
 import type { ModelTrace } from './trace_memory.ts'
-import { ModelError, type ChatSpecMessage, type ToolSpec } from '@chatluna/ai'
-import type { ChatResult } from '@chatluna/ai-runtime/ops'
+import type { ToolSpec } from '@chatluna/ai'
+import { invokeChat } from './model.ts'
 import type { Context } from 'cordis'
 import type { ChatToolCallBlock, JsonSchemaNode } from '@chatluna/message'
 import { schemasteryToJsonSchemaNode } from '@chatluna/schema'
@@ -18,14 +18,14 @@ export type LivingMemoryToolLoopOptions = {
     model: string
     system: string
     tools: readonly LivingMemoryLoopTool[]
+    signal: AbortSignal
 } & (
-    | { stage: 'recall'; input: string; trace: ModelTrace; signal: AbortSignal }
+    | { stage: 'recall'; input: string; trace: ModelTrace }
     | {
         stage: 'dream'
         trace: ModelTrace | undefined
         history: DreamSessionHistory
         maxTokenLimit: number
-        signal?: AbortSignal
     }
 )
 
@@ -76,12 +76,19 @@ export class LivingMemoryToolLoop {
     async runRound(step: number): Promise<string[]> {
         const { options } = this
         const { signal } = options
-        signal?.throwIfAborted()
         const messages = options.stage === 'dream'
             ? await options.history.prepareMessages(options.maxTokenLimit, this.specs, signal)
             : this.history.messages
-        const fold = await this.callModel(messages)
-        signal?.throwIfAborted()
+        const fold = await invokeChat(options.ctx, {
+            model: options.model,
+            trace: options.trace,
+            signal,
+            system: options.system,
+            messages: [...messages],
+            toolSpecs: this.specs,
+            toolChoice: 'required'
+        })
+        signal.throwIfAborted()
         if (options.stage === 'dream') options.history.recordUsage(fold.usage)
 
         if (fold.toolCalls.length === 0) {
@@ -111,9 +118,9 @@ export class LivingMemoryToolLoop {
         })
         const successfulTools: string[] = []
         for (const call of fold.toolCalls) {
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             const outcome = await this.runTool(call)
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             if (outcome.ok) successfulTools.push(call.toolName)
             this.history.messages.push({
                 role: 'tool',
@@ -144,19 +151,5 @@ export class LivingMemoryToolLoop {
             void trace.result(id, { error: toError(error).message })
             throw error
         }
-    }
-
-    private async callModel(messages: readonly ChatSpecMessage[]): Promise<ChatResult> {
-        const { ctx, model, system } = this.options
-        const fold = await ctx.chatluna.chat({
-            model,
-            ...this.options.trace?.dispatch,
-            system,
-            messages: [...messages],
-            toolSpecs: this.specs,
-            toolChoice: 'required'
-        })
-        if (fold.finish.kind === 'error' || fold.finish.kind === 'aborted') throw new ModelError(fold.finish.failure)
-        return fold
     }
 }

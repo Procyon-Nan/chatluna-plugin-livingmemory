@@ -88,6 +88,7 @@ export interface MemoryHybridSearchHit {
 }
 
 export interface MemoryHybridSearchInput {
+    signal?: AbortSignal | undefined
     presetId: string
     conversationId?: string | undefined
     excludedMemoryIds?: string[] | undefined
@@ -122,11 +123,11 @@ export interface DreamVectorProvider {
     readVectorSnapshot(
         presetId: string,
         memoryIds: string[],
-        signal?: AbortSignal
+        signal: AbortSignal
     ): Promise<VectorSnapshot>
     queryDreamNeighbors(
         queries: DreamNeighborQuery[],
-        signal?: AbortSignal
+        signal: AbortSignal
     ): Promise<DreamNeighborPageResult>
 }
 

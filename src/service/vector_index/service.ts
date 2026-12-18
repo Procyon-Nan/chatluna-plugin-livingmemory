@@ -187,18 +187,18 @@ export class LivingMemoryVectorIndexService
     async readVectorSnapshot(
         presetId: string,
         memoryIds: string[],
-        signal?: AbortSignal
+        signal: AbortSignal
     ) {
         return this.operationGate.run(async () => {
             await this.awaitPresetReadBarrier(presetId)
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             return this.requireWorker().readVectorSnapshot(presetId, memoryIds)
         })
     }
 
     async queryDreamNeighbors(
         queries: DreamNeighborQuery[],
-        signal?: AbortSignal
+        signal: AbortSignal
     ) {
         return this.operationGate.run(async () => {
             for (const presetId of new Set(
@@ -215,11 +215,15 @@ export class LivingMemoryVectorIndexService
     ): Promise<MemoryHybridSearchHit[]> {
         return this.operationGate.run(async () => {
             this.assertPresetReady(input.presetId)
-            const vectors = await this.embedSearchTexts(input.searchTexts)
+            const { signal } = input
+            signal?.throwIfAborted()
+            const vectors = await this.embedSearchTexts(input.searchTexts, signal)
+            signal?.throwIfAborted()
             await this.awaitPresetReadBarrier(input.presetId)
 
             const bestHits = new Map<string, MemoryHybridSearchHit>()
             for (const vector of vectors) {
+                signal?.throwIfAborted()
                 const hits = await this.requireWorker().queryHybrid({
                     presetId: input.presetId,
                     conversationId: input.conversationId,
@@ -389,11 +393,11 @@ export class LivingMemoryVectorIndexService
         await this.maintenance.initialize(inspection)
     }
 
-    private async embedSearchTexts(searchTexts: string[]) {
+    private async embedSearchTexts(searchTexts: string[], signal?: AbortSignal) {
         const context = this.requireEmbeddingContext()
         const generated = await Promise.all(
             searchTexts.map((searchText) =>
-                context.embeddings.embedQuery(searchText)
+                context.embeddings.embedQuery(searchText, signal)
             )
         )
         return generated.map((vector, index) =>

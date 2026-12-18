@@ -127,7 +127,7 @@ export class LivingMemoryVectorIndexMaintenance {
         }, { id })
     }
 
-    private async createEmbeddings(): Promise<EmbeddingsLike> {
+    private createEmbeddings(): EmbeddingsLike {
         const { ctx, config } = this.options
         if (!isModelConfigured(config.embeddingModel)) {
             throw new LivingMemoryVectorIndexError(
@@ -143,8 +143,8 @@ export class LivingMemoryVectorIndexMaintenance {
                 const result = await ctx.chatluna.embed(texts, { model })
                 return result.embeddings.map((vector) => [...vector])
             },
-            embedQuery: async (text: string) => {
-                const result = await ctx.chatluna.embed(text, { model })
+            embedQuery: async (text, signal) => {
+                const result = await ctx.chatluna.embed(text, { model, ...(signal && { signal }) })
                 const vector = result.embeddings[0]
                 if (vector === undefined) {
                     throw new LivingMemoryVectorIndexError(
@@ -159,7 +159,7 @@ export class LivingMemoryVectorIndexMaintenance {
     }
 
     private async createEmbeddingContext() {
-        const embeddings = await this.createEmbeddings()
+        const embeddings = this.createEmbeddings()
         const dimension = await probeVectorIndexDimension(embeddings)
         const context: VectorIndexEmbeddingContext = {
             embeddings,

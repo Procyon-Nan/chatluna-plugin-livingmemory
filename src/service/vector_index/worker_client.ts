@@ -1,3 +1,4 @@
+import { addAbortListener } from 'node:events'
 import { Worker } from 'node:worker_threads'
 import { resolveWorkerArtifact } from '../../worker_artifacts.ts'
 import { toError } from '../shared/utils.ts'
@@ -145,25 +146,13 @@ export class LivingMemoryVectorIndexWorkerClient {
         return this.request({ type: 'buildDreamAnnIndex' })
     }
 
-    async queryDreamNeighbors(
-        queries: DreamNeighborQuery[],
-        signal?: AbortSignal
-    ) {
-        signal?.throwIfAborted()
-        const cancellation = new Int32Array(new SharedArrayBuffer(4))
-        const cancel = () => Atomics.store(cancellation, 0, 1)
-        signal?.addEventListener('abort', cancel, { once: true })
-        try {
-            const result = await this.request({
-                type: 'queryDreamNeighbors',
-                queries,
-                cancellation
-            })
-            signal?.throwIfAborted()
-            return result
-        } finally {
-            signal?.removeEventListener('abort', cancel)
-        }
+    async queryDreamNeighbors(queries: DreamNeighborQuery[], signal: AbortSignal) {
+        signal.throwIfAborted()
+        const cancellation = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
+        using listener = addAbortListener(signal, () => Atomics.store(cancellation, 0, 1))
+        const result = await this.request({ type: 'queryDreamNeighbors', queries, cancellation })
+        signal.throwIfAborted()
+        return result
     }
 
     applyMutation(mutation: VectorIndexMutation) {

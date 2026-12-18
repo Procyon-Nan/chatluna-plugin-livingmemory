@@ -25,7 +25,7 @@ export const collectDreamCandidates = async ({
     entries: DreamMemoryEntryRecord[]
     matrix: DreamVectorMatrix
     initial: DreamPlanLabels
-    signal?: AbortSignal | undefined
+    signal: AbortSignal
 }) => {
     const { entryCount, dimension } = matrix
     const candidates: DreamCandidates = {
@@ -50,7 +50,7 @@ export const collectDreamCandidates = async ({
     const queryRows = async (rows: number[], retry: boolean) => {
         let offset = 0
         while (offset < rows.length) {
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             const pageRows = rows.slice(offset, offset + 4)
             const page = await provider.queryDreamNeighbors(
                 pageRows.map((row) => ({
@@ -67,7 +67,7 @@ export const collectDreamCandidates = async ({
                 })),
                 signal
             )
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             if (page.generation !== generation)
                 throw new Error('Dream 候选索引代际已变化。')
             if (
@@ -152,7 +152,7 @@ export const collectDreamCandidates = async ({
         ).filter((row) => !queried[row])
         stopReason = await collectRows(remaining)
     }
-    signal?.throwIfAborted()
+    signal.throwIfAborted()
     return {
         candidates: stopReason ? undefined : candidates,
         queriedRows,

@@ -2,7 +2,8 @@ import { it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Context } from 'cordis'
 import type { ChatSpecMessage } from '@chatluna/ai'
-import type { ChatBlock, ChatToolCallBlock } from '@chatluna/message'
+import { RunImpl } from '@chatluna/ai-runtime/ops'
+import type { ChatToolCallBlock } from '@chatluna/message'
 import { LivingMemoryDreamService } from '../src/service/workflows/dream/service.ts'
 import { LivingMemoryMutationService } from '../src/service/app/mutation_service.ts'
 import { bisectDreamMemories } from '../src/service/workflows/dream/semantic/bisect.ts'
@@ -14,33 +15,9 @@ interface ChatRequest {
     messages: readonly ChatSpecMessage[]
 }
 
-interface ChatFold {
-    finish: { kind: 'tool-calls' | 'stop' }
-    content: readonly ChatBlock[]
-    text: string
-    toolCalls: readonly ChatToolCallBlock[]
-}
-
-const toolCallFold = (name: string, input: unknown): ChatFold => {
-    const block: ChatToolCallBlock = {
-        type: 'tool-call',
-        toolCallId: `call-${name}-${Math.random().toString(36).slice(2, 8)}` as never,
-        toolName: name,
-        input: input as never
-    }
-    return { finish: { kind: 'tool-calls' }, content: [block], text: '', toolCalls: [block] }
-}
-
-const textFold = (text: string): ChatFold => ({
-    finish: { kind: 'stop' },
-    content: [{ type: 'text', text }],
-    text,
-    toolCalls: []
-})
-
 const runService = async (
-    respond: (request: ChatRequest, round: number) => ChatFold,
-    signal?: AbortSignal
+    respond: (request: ChatRequest, round: number) => ChatToolCallBlock | undefined,
+    signal = new AbortController().signal
 ) => withLivingMemoryRepository(async (_ctx, repository) => {
     const entries = await Promise.all(
         Array.from({ length: 31 }, (_, i) =>
@@ -62,7 +39,11 @@ const runService = async (
     const ctx = {
         logger,
         chatluna: {
-            chat: async (request: ChatRequest) => respond(request, ++rounds)
+            chat: (request: ChatRequest) => new RunImpl(async function* () {
+                const block = respond(request, ++rounds)
+                if (block) yield { type: 'block-end', index: 0, block }
+                yield { type: 'finish', reason: { kind: 'tool-calls' } }
+            }, fold => fold)
         },
         ai: {
             caps: async () => ({ contextWindow: 1_000_000 })
@@ -140,11 +121,12 @@ const currentIds = (request: ChatRequest) => {
     return [...text.matchAll(/^id=(.+)$/gm)].map((match) => match[1])
 }
 
-const checked = (ids: string[]) =>
-    toolCallFold('living_memory_checked_memory', {
-        memoryIds: ids,
-        reason: '内容准确且无需改动'
-    })
+const checked = (ids: string[]): ChatToolCallBlock => ({
+    type: 'tool-call',
+    toolCallId: 'check' as ChatToolCallBlock['toolCallId'],
+    toolName: 'living_memory_checked_memory',
+    input: { memoryIds: ids, reason: '内容准确且无需改动' }
+})
 
 it('runs the production Dream service through real tools across batches and records coverage', async () => {
     const batchSizes: number[] = []
@@ -166,7 +148,7 @@ it('retains completed operations and missing IDs when the session fatally fails'
         (request, round) => {
             if (round === 1) return checked([currentIds(request)[0]])
             controller.abort(new Error('session aborted'))
-            return textFold('')
+            return undefined
         },
         controller.signal
     )

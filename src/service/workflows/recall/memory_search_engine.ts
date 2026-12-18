@@ -71,9 +71,11 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
         conversationId?: string,
         excludedMemoryIds?: string[]
     ): Promise<LivingMemorySearchDetailedResult[]> {
+        const { signal } = input
         const limit = this.config.memorySearchToolMaxResults
         const hasReranker = isModelConfigured(this.config.rerankModel)
         const hits = await this.vectorSearch.searchHybrid({
+            signal,
             presetId,
             conversationId,
             excludedMemoryIds,
@@ -86,11 +88,13 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
                 : limit,
             minSimilarity: this.config.memorySearchMinSimilarity
         })
+        signal?.throwIfAborted()
         const entries = await loadIndexedMemoryEntries(
             this.repository,
             presetId,
             hits.map((hit) => hit.memoryId)
         )
+        signal?.throwIfAborted()
         const results = entries.map((entry, index) => {
             const hit = hits[index]
             return {
@@ -116,8 +120,9 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
         }
 
         try {
-            return await this.rerank(input.searchTexts, results, limit)
+            return await this.rerank(input.searchTexts, results, limit, signal)
         } catch (error) {
+            signal?.throwIfAborted()
             this.ctx.logger.warn(`记忆重排序降级，预设 ${presetId}，模型 ${this.config.rerankModel}，沿用混合检索排序 %o`, error)
             return results.slice(0, limit)
         }
@@ -130,7 +135,8 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
     private async rerank(
         searchTexts: string[],
         candidates: LivingMemorySearchDetailedResult[],
-        limit: number
+        limit: number,
+        signal?: AbortSignal
     ): Promise<LivingMemorySearchDetailedResult[]> {
         const documents = candidates.map((candidate) => candidate.content)
         // 每个候选取各查询短语的最高分；rerank 的分数与候选顺序一致。
@@ -138,10 +144,12 @@ export class LivingMemorySearchEngine implements LivingMemorySearchProvider {
             searchTexts.map((searchText) =>
                 this.ctx.chatluna.rerank(searchText, documents, {
                     model: this.config.rerankModel,
-                    topN: documents.length
+                    topN: documents.length,
+                    ...(signal && { signal })
                 })
             )
         )
+        signal?.throwIfAborted()
         const bestScores = new Map<number, number>()
         for (const ranking of rankings) {
             if (ranking.scores.length !== candidates.length) {

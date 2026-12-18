@@ -1,3 +1,4 @@
+import { addAbortListener } from 'node:events'
 import type {
     DreamVectorProvider,
     VectorSnapshot
@@ -27,7 +28,7 @@ export class DreamClusterer {
     async buildClusters(
         presetId: string,
         entries: DreamMemoryEntryRecord[],
-        signal?: AbortSignal
+        signal: AbortSignal
     ): Promise<DreamBatch[]> {
         if (entries.length === 0) return []
         const sorted = [...entries].sort((a, b) =>
@@ -38,7 +39,7 @@ export class DreamClusterer {
                 throw new Error(`Dream 目标记忆 ID 重复：${sorted[i].id}`)
             }
         }
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         const firstPage = await this.vectors.readVectorSnapshot(
             presetId,
             sorted.slice(0, vectorReadPageSize).map((entry) => entry.id),
@@ -78,7 +79,7 @@ export class DreamClusterer {
             vectors: new Float32Array(entryCount * dimension)
         }
         const writePage = (page: VectorSnapshot, offset: number) => {
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             if (
                 page.embeddingModelId !== embeddingModelId ||
                 page.dimension !== dimension ||
@@ -119,7 +120,7 @@ export class DreamClusterer {
             offset < entryCount;
             offset += vectorReadPageSize
         ) {
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
             const page = await this.vectors.readVectorSnapshot(
                 presetId,
                 sorted
@@ -130,52 +131,47 @@ export class DreamClusterer {
             writePage(page, offset)
         }
         const cancellation = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)
-        const cancel = () => Atomics.store(new Int32Array(cancellation), 0, 1)
-        signal?.addEventListener('abort', cancel, { once: true })
-        try {
-            signal?.throwIfAborted()
-            const initial = await this.worker.bisect({ matrix, cancellation })
-            signal?.throwIfAborted()
-            let plan = initial.plan
-            validateDreamPlan(plan, entryCount)
-            if (plan.clusterCount > 1) {
-                const { candidates } = await collectDreamCandidates({
-                    provider: this.vectors,
-                    presetId,
-                    generation,
-                    entries: sorted,
+        signal.throwIfAborted()
+        using listener = addAbortListener(signal, () => Atomics.store(new Int32Array(cancellation), 0, 1))
+        const initial = await this.worker.bisect({ matrix, cancellation })
+        signal.throwIfAborted()
+        let plan = initial.plan
+        validateDreamPlan(plan, entryCount)
+        if (plan.clusterCount > 1) {
+            const { candidates } = await collectDreamCandidates({
+                provider: this.vectors,
+                presetId,
+                generation,
+                entries: sorted,
+                matrix: initial.matrix,
+                initial: plan,
+                signal
+            })
+            if (candidates) {
+                const refined = await this.worker.refine({
                     matrix: initial.matrix,
-                    initial: plan,
-                    signal
+                    initial: {
+                        labels: plan.labels.slice(),
+                        sizes: plan.sizes.slice(),
+                        clusterCount: plan.clusterCount
+                    },
+                    candidates,
+                    cancellation
                 })
-                if (candidates) {
-                    const refined = await this.worker.refine({
-                        matrix: initial.matrix,
-                        initial: {
-                            labels: plan.labels.slice(),
-                            sizes: plan.sizes.slice(),
-                            clusterCount: plan.clusterCount
-                        },
-                        candidates,
-                        cancellation
-                    })
-                    signal?.throwIfAborted()
-                    if (refined.outcome === 'refined') {
-                        plan = refined.plan
-                        validateDreamPlan(plan, entryCount)
-                    }
+                signal.throwIfAborted()
+                if (refined.outcome === 'refined') {
+                    plan = refined.plan
+                    validateDreamPlan(plan, entryCount)
                 }
             }
-            const clusters: DreamBatch[] = Array.from(
-                { length: plan.clusterCount },
-                (_, index) => ({ id: `cluster-${index + 1}`, entries: [] })
-            )
-            sorted.forEach((entry, row) =>
-                clusters[plan.labels[row]].entries.push(entry)
-            )
-            return clusters
-        } finally {
-            signal?.removeEventListener('abort', cancel)
         }
+        const clusters: DreamBatch[] = Array.from(
+            { length: plan.clusterCount },
+            (_, index) => ({ id: `cluster-${index + 1}`, entries: [] })
+        )
+        sorted.forEach((entry, row) =>
+            clusters[plan.labels[row]].entries.push(entry)
+        )
+        return clusters
     }
 }

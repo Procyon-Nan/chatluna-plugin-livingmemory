@@ -2,7 +2,7 @@ import type { MemoryIndexSourceRecord } from '../../contracts/vector_index.ts'
 
 export interface EmbeddingsLike {
     embedDocuments(texts: string[]): Promise<number[][]>
-    embedQuery(text: string): Promise<number[]>
+    embedQuery(text: string, signal?: AbortSignal): Promise<number[]>
 }
 
 const VECTOR_INDEX_PROBE_TEXT = 'living memory vector index dimension probe'

@@ -189,10 +189,10 @@ export default class LivingmemoryService extends Service {
                 ctx.presets.list().map((preset) => preset.id),
             clearPresetData: presetId => PresetTasks.clear(presetId, [
                 this.extractionCoordinator.tasks, this.recallCoordinator.tasks,
-                this.dreamCoordinator.tasks, this.userProfiles.tasks
+                this.dreamCoordinator.tasks, this.userProfiles.tasks, this.presetPersona.tasks
             ], async () => {
                 this.conversationHooks.resetPreset(presetId)
-                await this.presetPersona.clearCard(presetId, () => this.mutations.clearPresetData(presetId))
+                await this.mutations.clearPresetData(presetId)
             }),
             cleanupConversation: (conversationId) =>
                 this.cleanupConversation(conversationId)
@@ -323,7 +323,8 @@ export default class LivingmemoryService extends Service {
                 this.dreamCoordinator.stop(),
                 this.recallCoordinator.stop(),
                 this.extractionCoordinator.stop(),
-                this.userProfiles.stop()
+                this.userProfiles.stop(),
+                this.presetPersona.tasks.stop('人设卡片服务正在停止。')
             ])
             await this.maintenance.settled()
             this.vectorIndex.beginStop()

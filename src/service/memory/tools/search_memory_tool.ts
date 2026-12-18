@@ -54,7 +54,7 @@ export const createSearchMemoryTool = (
 
             const results = await searchProvider.searchMemories(
                 presetId,
-                { ...input, memoryTypes: ['all'], memoryStatus: 'active' },
+                { ...input, memoryTypes: ['all'], memoryStatus: 'active', signal: call.signal },
                 conversationId
             )
             if (!results.length) return '没有找到相关记忆。'

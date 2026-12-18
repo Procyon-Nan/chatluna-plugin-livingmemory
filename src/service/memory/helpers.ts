@@ -58,10 +58,10 @@ export const resolvePresetAssistantLabel = (
  * 取预设 system 部分的未渲染原文，作为人设卡片的删减来源。不经模板渲染器、
  * 不取任何变量值：system 部分应为固定人设，写入其中的占位符原样保留。
  */
-export const resolvePresetPrompt = async (
+export const resolvePresetPrompt = (
     ctx: Context,
     presetId: string
-): Promise<string> => {
+): string => {
     const record = ctx.presets.get(presetId)
     if (record === undefined) {
         throw new Error(`preset not found: ${presetId}`)

@@ -68,6 +68,7 @@ livingmemory/
 │   │   ├── vector_index/       # PGlite + pgvector 索引：维护、重建、对账、状态与 Worker
 │   │   │   └── worker/         # 索引进程内实现：schema、查询、变更、Dream 近邻
 │   │   └── workflows/          # 工作流：工具循环、结构化输出
+│   │       ├── model.ts               # 聊天模型可用性检查、请求、轨迹与取消
 │   │       ├── preset_tasks.ts        # 预设后台任务的取消与清空
 │   │       ├── extraction/     # 自动提取协调器、消息分批（chunks.ts）与提取器
 │   │       ├── recall/         # 召回协调器、代理式召回与混合检索

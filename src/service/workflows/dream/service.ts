@@ -72,10 +72,10 @@ export class LivingMemoryDreamService {
 
     async run(
         presetId: string,
-        signal?: AbortSignal,
-        input: DreamRunInput = { mode: 'full' }
+        signal: AbortSignal,
+        input: DreamRunInput
     ): Promise<DreamRunResult> {
-        signal?.throwIfAborted()
+        signal.throwIfAborted()
         let state!: DreamSessionState
         let error: string | undefined
         try {
@@ -102,7 +102,7 @@ export class LivingMemoryDreamService {
                 state.untouchedSeedIds = plan.untouchedSeedIds
             } else {
                 await this.planningQueue.run('dream-planning', async () => {
-                    signal?.throwIfAborted()
+                    signal.throwIfAborted()
                     const entries =
                         await this.repository.listDreamEntriesByPreset(presetId)
                     state = createDreamSessionState(
@@ -119,14 +119,14 @@ export class LivingMemoryDreamService {
                 if (!isModelConfigured(this.config.mainModel)) {
                     throw new Error('Dream mainModel 未配置。')
                 }
-                const maxTokenLimit = await this.resolveContextLimit()
-                signal?.throwIfAborted()
+                const maxTokenLimit = await this.resolveContextLimit(signal)
+                signal.throwIfAborted()
                 const presetPrompt =
                     await this.presetPersona.resolveOrGenerateCardText(presetId)
-                signal?.throwIfAborted()
+                signal.throwIfAborted()
                 const speakers =
                     await this.repository.listPresetSpeakers(presetId)
-                signal?.throwIfAborted()
+                signal.throwIfAborted()
                 const tools = createDreamSessionTools({
                     presetId,
                     state,
@@ -147,7 +147,7 @@ export class LivingMemoryDreamService {
                     state,
                     tools,
                     repository: this.repository,
-                    ...(signal === undefined ? {} : { signal }),
+                    signal,
                     loadBatch:
                         input.mode === 'post-extraction'
                             ? (batch) =>
@@ -159,7 +159,7 @@ export class LivingMemoryDreamService {
                             : undefined
                 })
             }
-            signal?.throwIfAborted()
+            signal.throwIfAborted()
         } catch (cause) {
             // 捕获目标之前的失败交由任务入口记录，之后的失败保留覆盖明细。
             if (state === undefined) throw cause
@@ -200,8 +200,8 @@ export class LivingMemoryDreamService {
     /**
      * 历史压缩阈值为 200k，模型至少需要同样大的上下文窗口。
      */
-    private async resolveContextLimit(): Promise<number> {
-        const caps = await this.ctx.ai.caps<'chat'>(this.config.mainModel)
+    private async resolveContextLimit(signal: AbortSignal): Promise<number> {
+        const caps = await this.ctx.ai.caps<'chat'>(this.config.mainModel, signal)
         const limit = caps.contextWindow ?? dreamCompressionThreshold
         if (limit < dreamCompressionThreshold) {
             throw new Error('Dream 模型最大上下文须至少为 200k tokens。')
