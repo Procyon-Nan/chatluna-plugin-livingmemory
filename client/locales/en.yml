@@ -33,6 +33,24 @@ type.other: Other
 entries.search: Search content, summary or keywords
 entries.total: '{count} entries'
 entries.empty: No memories here yet
+entries.view: Display mode
+entries.cardView: Card view
+entries.listView: List view
+entries.globeView: Memory globe
+entries.play: Play
+entries.pause: Pause
+entries.reset: Reset view
+entries.everyone: All users
+entries.replay: Replay by creation time
+entries.rotate: Auto-rotate
+entries.linked: '{count} linked memories'
+entries.findUser: Search users
+entries.help: Memory globe controls
+entries.memoryDot: Larger dots represent more important memories. Select a dot to view or edit it.
+entries.userDot: Select a user's avatar to focus on their memories. Select it again to show everyone.
+entries.orbit: Drag the globe to rotate and scroll to zoom. Drag the arc to replay memories by creation time. Lines link users and memories or shared keywords. Use the left and right arrows to browse and Enter to open.
+entries.zoomIn: Zoom in
+entries.zoomOut: Zoom out
 entries.edit: Edit
 entries.create: New memory
 entries.editTitle: Edit memory

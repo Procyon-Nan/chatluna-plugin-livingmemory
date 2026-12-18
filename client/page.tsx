@@ -1,13 +1,9 @@
 import * as React from 'react'
-import { PlusIcon } from 'lucide-react'
+import { GlobeIcon, LayoutGridIcon, ListIcon, PlusIcon } from 'lucide-react'
 import type {} from '@chatluna/platform-ui'
-import { findDirectoryEntity } from '@chatluna/platform-ui/client/entity-directory'
-import { skipToken, useQuery } from '@tanstack/react-query'
+import { SpeakerAvatar } from './speaker-avatar.tsx'
 import {
     Alert,
-    Avatar,
-    AvatarFallback,
-    AvatarImage,
     Badge,
     Button,
     Checkbox,
@@ -38,6 +34,8 @@ import {
     TabsList,
     TabsTrigger,
     Textarea,
+    ToggleGroup,
+    ToggleGroupItem,
     Tooltip,
     TooltipContent,
     TooltipTrigger
@@ -51,6 +49,7 @@ import {
 } from '@chatluna/ui-client/client'
 import type { Translate } from '@chatluna/ui-client/client'
 import { useStored } from '@chatluna/ui-storage'
+import { MemoryExplorer } from './memory-explorer.tsx'
 import { PresetActions } from './preset-actions.tsx'
 import { SettingsPanel } from './settings-panel.tsx'
 import { GuidePanel } from './guide-panel.tsx'
@@ -250,35 +249,51 @@ function useSpeakerNames(presetId: string) {
     return new Map(speakers.data?.map(speaker => [speaker.speakerKey, speaker.speakerLabel]))
 }
 
+const views = { card: LayoutGridIcon, list: ListIcon, globe: GlobeIcon }
+type EntryView = keyof typeof views
+const viewKeys = Object.keys(views) as EntryView[]
+
 function EntriesPanel({ presetId, initialStatus, createButton }: { presetId: string; initialStatus: StatusFilter; createButton: React.ReactNode }) {
     const t = useT()
     const [status, setStatus] = React.useState<StatusFilter>(initialStatus)
     const [type, setType] = React.useState<string>('all')
     const [keyword, setKeyword] = React.useState('')
+    const [view, setView] = useStored<EntryView>('livingmemory.entryView', value => viewKeys.find(key => key === value) ?? 'card')
     const filter: MemoryListFilter = { presetId, status }
     if (type !== 'all') filter.type = type as MemoryEntryRecord['type']
     if (keyword.trim()) filter.keyword = keyword.trim()
-    const names = useSpeakerNames(presetId)
 
     return (
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
+        <div className="@container flex min-h-0 flex-1 flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2 @max-md:gap-x-1.5">
                 <SearchBox value={keyword} onChange={setKeyword} placeholder={t('entries.search')} clearLabel={t('common.clearSearch')} />
                 <FilterChips<StatusFilter> value={status} onChange={setStatus} label={t('field.status')}
                     options={statuses.map(value => ({ value, label: t(`status.${value}`) }))} />
-                <Select value={type} onValueChange={(next) => setType(next as string)}>
-                    <SelectTrigger size="sm" className="w-28" aria-label={t('field.type')}>
-                        <SelectValue>{t(`type.${type}`)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">{t('type.all')}</SelectItem>
-                        {memoryEntryTypes.map((item) => (
-                            <SelectItem key={item} value={item}>
-                                {t(`type.${item}`)}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
+                <div className="flex items-center gap-2 @max-md:gap-1.5">
+                    <Select value={type} onValueChange={(next) => setType(next as string)}>
+                        <SelectTrigger size="sm" className="w-28 @max-md:w-[6.25rem]" aria-label={t('field.type')}>
+                            <SelectValue>{t(`type.${type}`)}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">{t('type.all')}</SelectItem>
+                            {memoryEntryTypes.map((item) => (
+                                <SelectItem key={item} value={item}>
+                                    {t(`type.${item}`)}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                    <ToggleGroup aria-label={t('entries.view')} variant="outline" size="sm" spacing={0}
+                        value={[view]} onValueChange={([next]) => {
+                            if (next) setView(next as EntryView)
+                        }}>
+                        {viewKeys.map(key => {
+                            const Icon = views[key]
+                            const label = t(`entries.${key}View`)
+                            return <ToggleGroupItem key={key} value={key} aria-label={label} title={label}><Icon /></ToggleGroupItem>
+                        })}
+                    </ToggleGroup>
+                </div>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
                     <Button variant="outline" onClick={() => void callAction('livingmemory.rebuildIndex', { presetId }).catch(report)}>
                         {t('entries.rebuildIndex')}
@@ -287,14 +302,19 @@ function EntriesPanel({ presetId, initialStatus, createButton }: { presetId: str
                     {createButton}
                 </div>
             </div>
-            <EntriesList key={JSON.stringify(filter)} filter={filter} names={names} />
+            {view !== 'globe' ? (
+                <EntriesList key={JSON.stringify(filter)} filter={filter} view={view} />
+            ) : (
+                <MemoryExplorer key={JSON.stringify(filter)} filter={filter} />
+            )}
         </div>
     )
 }
 
-function EntriesList({ filter, names }: { filter: MemoryListFilter; names: Map<string, string> }) {
+function EntriesList({ filter, view }: { filter: MemoryListFilter; view: 'card' | 'list' }) {
     const t = useT()
     const { presetId } = filter
+    const names = useSpeakerNames(presetId)
     const [page, setPage] = React.useState(1)
     const [editing, setEditing] = React.useState<LivingMemoryEntryView>()
     const [selected, setSelected] = React.useState(() => new Map<string, MemoryEntryRecord['status']>())
@@ -402,9 +422,11 @@ function EntriesList({ filter, names }: { filter: MemoryListFilter; names: Map<s
             {items.length === 0 ? (
                 <EmptyState title={t('entries.empty')} />
             ) : (
-                <ul className="grid min-h-0 flex-1 grid-cols-1 content-start gap-3 overflow-y-auto @min-[38rem]:grid-cols-2 @min-[57rem]:grid-cols-3 @min-[76rem]:grid-cols-4">
+                <ul className={view === 'list'
+                    ? 'min-h-0 divide-y overflow-y-auto rounded-xl border'
+                    : 'grid min-h-0 flex-1 grid-cols-1 content-start gap-3 overflow-y-auto @min-[38rem]:grid-cols-2 @min-[57rem]:grid-cols-3 @min-[76rem]:grid-cols-4'}>
                     {items.map(entry => (
-                        <MemoryCard key={entry.id} entry={entry} names={names}
+                        <MemoryItem key={entry.id} view={view} entry={entry} names={names}
                             selected={selected.has(entry.id)} selecting={selecting}
                             onSelect={checked => selectRows([entry], checked)}
                             onEdit={() => setEditing(entry)}
@@ -439,7 +461,8 @@ function EntriesList({ filter, names }: { filter: MemoryListFilter; names: Map<s
     )
 }
 
-interface MemoryCardProps {
+interface MemoryItemProps {
+    view: 'card' | 'list'
     entry: LivingMemoryEntryView
     names: ReadonlyMap<string, string>
     selected: boolean
@@ -450,16 +473,48 @@ interface MemoryCardProps {
     onDelete(): void
 }
 
-function MemoryCard({ entry, names, selected, selecting, onSelect, onEdit, onArchive, onDelete }: MemoryCardProps) {
+function MemoryItem({ view, entry, names, selected, selecting, onSelect, onEdit, onArchive, onDelete }: MemoryItemProps) {
     const t = useT()
+
+    const checkbox = (
+        <Checkbox aria-label={t('deletion.selectEntry', { label: entry.summary || entry.content })}
+            disabled={selecting} checked={selected} onCheckedChange={onSelect} />
+    )
+    const type = <Badge variant="secondary">{t(`type.${entry.type}`)}</Badge>
+    const action = entry.status === 'active' ? (
+        <Button size="sm" variant="outline" disabled={selecting} onClick={onArchive}>{t('entries.archive')}</Button>
+    ) : (
+        <Button size="sm" variant="outline" disabled={selecting} onClick={onDelete}>{t('entries.purge')}</Button>
+    )
+
+    if (view === 'list') return (
+        <li data-selected={selected}
+            className="flex items-center gap-3 px-3 transition-colors hover:bg-muted/50 data-[selected=true]:bg-muted/60">
+            {checkbox}
+            <button type="button" onClick={onEdit} title={t('entries.edit')}
+                className="flex min-w-0 flex-1 flex-col gap-1 py-3 text-left @min-[32rem]:flex-row @min-[32rem]:items-center @min-[32rem]:gap-3">
+                <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium">{entry.summary || entry.content}</span>
+                        {entry.status === 'archived' && <Badge variant="outline">{t('status.archived')}</Badge>}
+                    </span>
+                    {entry.summary && <span className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{entry.content}</span>}
+                </span>
+                <span className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted-foreground @min-[32rem]:flex-col @min-[32rem]:items-end @min-[32rem]:gap-0.5">
+                    {type}
+                    <span className="tabular-nums">{formatTime(entry.updatedAt)}</span>
+                </span>
+            </button>
+            {action}
+        </li>
+    )
 
     return (
         <li data-selected={selected}
             className="row-span-4 grid min-w-0 grid-rows-subgrid gap-y-0 rounded-xl border border-border bg-card text-card-foreground data-[selected=true]:border-primary">
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-2.5 text-xs text-muted-foreground">
-                <Checkbox aria-label={t('deletion.selectEntry', { label: entry.summary || entry.content })}
-                    disabled={selecting} checked={selected} onCheckedChange={onSelect} />
-                <Badge variant="secondary">{t(`type.${entry.type}`)}</Badge>
+                {checkbox}
+                {type}
                 <span>{t(`status.${entry.status}`)}</span>
                 <span className="ml-auto">{t('field.createdAt')} {formatTime(entry.createdAt)}</span>
             </div>
@@ -472,18 +527,14 @@ function MemoryCard({ entry, names, selected, selecting, onSelect, onEdit, onArc
                 <span className="text-xs text-muted-foreground">{t('field.updatedAt')} {formatTime(entry.updatedAt)}</span>
                 <div className="flex flex-wrap gap-1">
                     <Button size="sm" variant="outline" onClick={onEdit}>{t('entries.edit')}</Button>
-                    {entry.status === 'active' ? (
-                        <Button size="sm" variant="outline" disabled={selecting} onClick={onArchive}>{t('entries.archive')}</Button>
-                    ) : (
-                        <Button size="sm" variant="outline" disabled={selecting} onClick={onDelete}>{t('entries.purge')}</Button>
-                    )}
+                    {action}
                 </div>
             </footer>
         </li>
     )
 }
 
-function MemoryFields({ entry, names }: Pick<MemoryCardProps, 'entry' | 'names'>) {
+function MemoryFields({ entry, names }: Pick<MemoryItemProps, 'entry' | 'names'>) {
     const t = useT()
     const speakers = entry.speakerKeys.map(key => names.get(key) ?? key).join(', ')
     return (
@@ -564,28 +615,12 @@ function MemoryBody({ content }: { content: string }) {
 const profileName = ({ speakerLabel, speakerId }: LivingMemoryProfileView) =>
     `${speakerLabel}(${speakerId})`
 
-function ProfileAvatar({ profile, selfId }: { profile: LivingMemoryProfileView; selfId: string | undefined }) {
-    const { platform, speakerId } = profile
-    const { data } = useQuery({
-        queryKey: ['directory', 'entity', 'user', platform, selfId, speakerId],
-        queryFn: selfId
-            ? ({ signal }) => findDirectoryEntity({ kind: 'user', platform, selfId, id: speakerId }, signal)
-            : skipToken,
-        staleTime: 60_000
-    })
-    return <Avatar aria-hidden="true" style={{ width: 32, height: 32, overflow: 'hidden' }}>
-        {data?.avatar && <AvatarImage src={data.avatar} alt="" referrerPolicy="no-referrer" />}
-        <AvatarFallback>{Array.from(profile.speakerLabel)[0]}</AvatarFallback>
-    </Avatar>
-}
-
 function ProfilesPanel({ presetId }: { presetId: string }) {
     const t = useT()
     const [page, setPage] = React.useState(1)
     const [keyword, setKeyword] = React.useState('')
     const [selectedId, setSelectedId] = React.useState<string>()
     const [editing, setEditing] = React.useState<LivingMemoryProfileView>()
-    const bots = useLive('adapters.bots').data?.bots
     const { data, error } = useLive('livingmemory.profiles', { presetId, keyword, page, pageSize: PAGE_SIZE })
     const profile = data?.profiles.find(item => item.id === selectedId) ?? data?.profiles[0]
 
@@ -594,11 +629,6 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
             setPage(Math.max(1, Math.ceil(data.total / PAGE_SIZE)))
         }
     }, [data, page])
-
-    function renderAvatar(profile: LivingMemoryProfileView) {
-        const selfId = bots?.find(bot => bot.platform === profile.platform)?.selfId
-        return <ProfileAvatar profile={profile} selfId={selfId} />
-    }
 
     return (
         <div className="@container min-h-0 flex-1">
@@ -616,7 +646,7 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                                     <button type="button" data-profile-row aria-current={item.id === profile?.id ? 'true' : undefined}
                                         onClick={() => setSelectedId(item.id)}
                                         className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:text-sidebar-accent-foreground aria-current:text-sidebar-accent-foreground focus-visible:-outline-offset-2">
-                                        {renderAvatar(item)}
+                                        <SpeakerAvatar speaker={item} />
                                         <span className="min-w-0">
                                             <span className="block text-sm font-medium [overflow-wrap:anywhere]">{profileName(item)}</span>
                                             <span className="block text-xs text-muted-foreground">{t('profiles.linkedCount', { count: item.linkedMemoryCount })}</span>
@@ -636,7 +666,7 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                         <article className="livingmemory-profile space-y-4 pb-8">
                             <header className="flex flex-wrap items-center justify-between gap-4 px-1 pb-1">
                                 <div className="flex min-w-0 items-center gap-4">
-                                    {renderAvatar(profile)}
+                                    <SpeakerAvatar speaker={profile} />
                                     <div className="min-w-0">
                                         <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{profileName(profile)}</h1>
                                         <p className="mt-1 text-xs tabular-nums text-muted-foreground">{t('field.updatedAt')} · {formatTime(profile.updatedAt)}</p>

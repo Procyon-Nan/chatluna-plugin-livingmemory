@@ -18,7 +18,13 @@ export interface LivingMemoryEntryView {
     updatedAt: number
 }
 
+export type MemoryNode = Pick<LivingMemoryEntryView,
+    'id' | 'type' | 'status' | 'speakerKeys' | 'keywords' | 'importance' | 'createdAt'
+> & { label: string }
+
 export interface LivingMemorySpeakerView {
+    platform: string
+    speakerId: string
     speakerKey: string
     speakerLabel: string
 }

@@ -9,7 +9,7 @@ import { routeIdOf, type RouteIdentity } from '@chatluna/satori'
 import { LivingMemoryChatHistory } from '../src/service/chat_history.ts'
 import { FrameworkHistoryFixture, historyMessage } from './chat-history-test-utils.ts'
 import type { Schema } from '@chatluna/schema'
-import type { LivingMemoryEntriesSnapshot, LivingMemoryProfilesSnapshot } from '../src/contracts/webui.ts'
+import type { LivingMemoryEntriesSnapshot, LivingMemoryProfilesSnapshot, MemoryNode } from '../src/contracts/webui.ts'
 import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 import { livingMemoryWebUI } from '../src/service/app/webui.ts'
 import { LivingMemoryAdminService } from '../src/service/app/admin_service.ts'
@@ -229,9 +229,8 @@ it('creates the first memory in a preset and reads edited fields back from the l
 
 it('offers registered speakers in the selected preset even without a profile', async () => {
     await withWebUI(async (_ctx, repository, ui) => {
-        const { speakerKey, speakerLabel } = testSpeaker('爱丽丝')
-        const alice = { speakerKey, speakerLabel }
-        await repository.registerSpeakers('preset-1', [testSpeaker('爱丽丝')])
+        const alice = testSpeaker('爱丽丝')
+        await repository.registerSpeakers('preset-1', [alice])
         await repository.registerSpeakers('preset-2', [testSpeaker('鲍勃')])
 
         assert.deepEqual(await ui.read('livingmemory.speakers', { presetId: 'preset-1' }), [alice])
@@ -310,6 +309,25 @@ it('does not refresh the management page on snapshot changes', async () => {
         await repository.upsertSnapshot(scope, '', [])
         await repository.clearSnapshot(scope)
         assert.deepEqual(ui.events, [])
+    })
+})
+
+it('replays matching nodes in creation order and loads details only in the selected preset', async () => {
+    await withWebUI(async (ctx, repository, ui) => {
+        const first = await seed(ctx, repository, '周五聚餐')
+        const last = await seed(ctx, repository, '周六聚餐', 'archived')
+        await seed(ctx, repository, '读书')
+        await ctx.get('database')!.set('living_memory_entry', { id: first.id }, {
+            createdAt: new Date('2025-01-01'), updatedAt: new Date('2030-01-01')
+        })
+        const filter = { presetId: 'preset-1', keyword: '聚餐', status: 'all' }
+        const nodes = await ui.read('livingmemory.nodes', filter) as MemoryNode[]
+        assert.deepEqual(nodes.map(node => node.id), [first.id, last.id])
+        assert.equal(nodes[0].label, '周五聚餐')
+        assert.ok(!('content' in nodes[0]))
+        const page = await ui.read('livingmemory.entries', filter) as LivingMemoryEntriesSnapshot
+        assert.deepEqual(await ui.read('livingmemory.entry', { presetId: filter.presetId, id: first.id }), page.entries[0])
+        assert.equal(await ui.read('livingmemory.entry', { presetId: 'other', id: first.id }), null)
     })
 })
 

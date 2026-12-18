@@ -74,6 +74,10 @@ const recallEntryFields: (keyof MemoryEntryRecord)[] = [
     'updatedAt'
 ]
 
+function matchesKeyword(row: Pick<MemoryEntryRecord, 'content' | 'summary' | 'sentiment' | 'keywords'>, keyword: string) {
+    return [row.content, row.summary, row.sentiment, ...row.keywords].some(text => text?.toLowerCase().includes(keyword))
+}
+
 export class LivingMemoryEntryRepository {
     constructor(
         private readonly ctx: Context,
@@ -95,11 +99,12 @@ export class LivingMemoryEntryRepository {
         return entries.map(normalizeEntryRecord)
     }
 
-    private filteredEntries(filter: MemoryListFilter) {
+    private filteredEntries(filter: MemoryListFilter, order: 'recent' | 'chronological' = 'recent') {
         const rows = this.database.select('living_memory_entry', { presetId: filter.presetId })
         if (filter.status && filter.status !== 'all') rows.where({ status: filter.status })
         if (filter.type) rows.where({ type: filter.type })
         if (filter.speakerKey != null) rows.where({ speakerKeys: { $el: filter.speakerKey } })
+        if (order === 'chronological') return rows.orderBy('createdAt', 'asc').orderBy('id', 'asc')
         return rows.orderBy('updatedAt', 'desc').orderBy('id', 'asc')
     }
 
@@ -109,8 +114,15 @@ export class LivingMemoryEntryRepository {
         if (!keyword) return rows.execute(['id', 'status'])
         // JSON 关键词逐项做子串匹配；仅投影匹配字段，不读取原始对话。
         const candidates = await rows.execute(['id', 'status', 'content', 'summary', 'sentiment', 'keywords'])
-        return candidates.filter(row => [row.content, row.summary, row.sentiment, ...row.keywords]
-            .some(text => text?.toLowerCase().includes(keyword))).map(({ id, status }) => ({ id, status }))
+        return candidates.filter(row => matchesKeyword(row, keyword)).map(({ id, status }) => ({ id, status }))
+    }
+
+    async listMemoryNodes(filter: MemoryListFilter) {
+        const keyword = filter.keyword?.trim().toLowerCase()
+        const rows = await this.filteredEntries(filter, 'chronological').execute([
+            'id', 'type', 'status', 'speakerKeys', 'keywords', 'importance', 'createdAt', 'summary', 'content', 'sentiment'
+        ])
+        return keyword ? rows.filter(row => matchesKeyword(row, keyword)) : rows
     }
 
     async listMemoryPage(query: MemoryListQuery) {

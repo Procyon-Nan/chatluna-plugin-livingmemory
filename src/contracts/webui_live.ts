@@ -1,5 +1,6 @@
 import type {} from '@chatluna/ui-client/client'
 import type {
+    MemoryNode,
     LivingMemoryEntriesParams,
     LivingMemoryEntriesSnapshot,
     LivingMemoryEntryView,
@@ -30,6 +31,8 @@ type EntryInput = MemoryMutationInput & { speakerKeys?: string[] }
  */
 declare module '@chatluna/ui-client/client' {
     interface States {
+        'livingmemory.nodes': MemoryNode[]
+        'livingmemory.entry': LivingMemoryEntryView | null
         'livingmemory.entries': LivingMemoryEntriesSnapshot
         'livingmemory.speakers': LivingMemorySpeakerView[]
         'livingmemory.persona': { persona: LivingMemoryPersonaView | null }

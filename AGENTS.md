@@ -91,8 +91,12 @@ livingmemory/
 │   └── build-workers.mjs       # 用 rolldown 打包 Vector 与语义分组 Worker 产物
 ├── client/
 │   ├── index.ts                # WebUI 客户端入口：注册 `/livingmemory` 路由与语言资源
+│   ├── memory-explorer.tsx     # 记忆回放和图谱交互
+│   ├── replay-arc.tsx          # 记忆球弧形时间轴与播放控制
+│   ├── speaker-avatar.tsx      # 记忆球和用户画像共用的用户头像
+│   ├── memory-space.ts         # 透明记忆球布局、投影和绘制
 │   ├── page.tsx                # 管理页：记忆、画像、人设、召回测试与插件配置
-│   ├── page.css                # 管理页滚动区域与画像详情样式
+│   ├── page.css                # 管理页滚动区域、记忆球和画像详情样式
 │   ├── settings-panel.tsx      # 当前插件实例的配置表单与保存操作
 │   ├── guide-panel.tsx         # 插件配置指南：首次配置、检索示例与常用对话规则
 │   ├── page-outline.tsx        # 配置页与指南页共用的分组目录与标题跳转

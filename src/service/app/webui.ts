@@ -21,7 +21,7 @@ import type {
     MemoryEntryWithSource,
     PresetPersonaCardInfo
 } from '../../contracts/memory.ts'
-import type { MemoryListQuery, UserProfileListItem, UserProfileListQuery } from '../../contracts/rpc.ts'
+import type { MemoryListFilter, MemoryListQuery, UserProfileListItem, UserProfileListQuery } from '../../contracts/rpc.ts'
 import { memoryEntryStatuses, memoryEntryTypes } from '../../contracts/memory.ts'
 
 /** 管理页写操作要求的权限等级。 */
@@ -57,6 +57,33 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         speakerKey: Schema.string()
     }
 
+    ctx.chatluna_webui.state('livingmemory.nodes', {
+        params: Schema.object(entryFilters),
+        get: async (filter: MemoryListFilter) => {
+            const rows = await ui.repository.entries.listMemoryNodes(filter)
+            return rows.map(row => ({
+                id: row.id,
+                type: row.type,
+                status: row.status,
+                speakerKeys: row.speakerKeys,
+                keywords: row.keywords,
+                importance: row.importance,
+                createdAt: row.createdAt.getTime(),
+                label: row.summary || row.content.slice(0, 100)
+            }))
+        },
+        refreshOn
+    })
+
+    ctx.chatluna_webui.state('livingmemory.entry', {
+        params: Schema.object({ presetId: Schema.string().required(), id: Schema.string().required() }),
+        get: async ({ presetId, id }: { presetId: string; id: string }) => {
+            const [entry] = await ui.repository.getEntriesWithSources(presetId, [id])
+            return entry ? toEntryView(entry) : null
+        },
+        refreshOn
+    })
+
     ctx.chatluna_webui.state('livingmemory.entries', {
         params: Schema.object({
             ...entryFilters,
@@ -83,7 +110,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         params: Schema.object({ presetId: Schema.string().required() }),
         get: async ({ presetId }: { presetId: string }) => {
             const speakers = await ui.admin.listPresetSpeakers(presetId)
-            return speakers.map(({ speakerKey, speakerLabel }) => ({ speakerKey, speakerLabel }))
+            return speakers.map(({ speakerKey, speakerLabel, platform, speakerId }) => ({ speakerKey, speakerLabel, platform, speakerId }))
         },
         refreshOn
     })
