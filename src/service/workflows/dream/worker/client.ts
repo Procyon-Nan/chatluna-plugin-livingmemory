@@ -23,26 +23,14 @@ const deserializeError = (serialized: DreamWorkerError) => {
     return error
 }
 
-export interface DreamWorkerClientOptions {
-    workerPath?: string
-    onFailure?: (error: Error) => void
-}
-
 export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
-    private readonly workerPath: string
-    private readonly onFailure: DreamWorkerClientOptions['onFailure']
     private worker: Worker | null = null
     private readonly pending = new Map<number, PendingRequest>()
     private nextRequestId = 1
     private failure: Error | null = null
     private closed = false
 
-    constructor(options: DreamWorkerClientOptions = {}) {
-        this.workerPath =
-            options.workerPath ??
-            resolveWorkerArtifact('dream-semantic-worker.mjs')
-        this.onFailure = options.onFailure
-    }
+    constructor(private readonly onFailure: (error: Error) => void) {}
 
     async start() {
         if (this.closed) {
@@ -52,7 +40,7 @@ export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
             throw new Error('Dream worker is already started')
         }
 
-        this.worker = new Worker(this.workerPath)
+        this.worker = new Worker(resolveWorkerArtifact('dream-semantic-worker.mjs'))
         this.worker.on('message', (response: DreamWorkerResponse) => {
             this.handleResponse(response)
         })
@@ -155,7 +143,7 @@ export class LivingMemoryDreamWorkerClient implements DreamWorkerRunner {
     private fail(error: Error) {
         if (this.failure === null) {
             this.failure = error
-            this.onFailure?.(error)
+            this.onFailure(error)
         }
         for (const pending of this.pending.values()) {
             pending.reject(this.failure)

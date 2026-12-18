@@ -1,78 +1,25 @@
-import type { ChatOptions } from '@chatluna/ai-runtime/ops'
-import assert from 'node:assert/strict'
-import { CallId } from '@chatluna/symbol'
-import type { ChatBlock, ChatToolCallBlock } from '@chatluna/ai'
 import type {
     AgenticMemorySnapshotItem,
     MemoryEntryRecord,
     MemoryScope
 } from '../src/contracts/memory.ts'
-import type { DreamRunResult } from '../src/service/workflows/dream/types.ts'
 import type { Logger } from 'cordis'
 
 export const logger = { info() {}, warn() {}, error() {} } as unknown as Logger
-
-export function createResultToolChat(toolName: string, nextResponse: () => unknown) {
-    const calls: (ChatOptions & { prompt: string; system: string })[] = []
-    const chat = async (request: ChatOptions) => {
-        const { system, messages, toolSpecs, toolChoice } = request
-        assert.deepEqual(toolSpecs?.map(spec => spec.name), [toolName])
-        assert.equal(toolChoice, 'required')
-        const input = messages[0]?.content[0]
-        if (input?.type !== 'text') throw new Error('expected a text prompt')
-        calls.push({ ...request, system: system ?? '', prompt: input.text })
-        const response = await nextResponse()
-        if (response === undefined) throw new Error('missing fake model response')
-        if (response instanceof Error) throw response
-        if (typeof response === 'string') {
-            return { text: response, toolCalls: [], content: [{ type: 'text', text: response }], finish: { kind: 'stop' } }
-        }
-        const content: ChatBlock[] = Array.isArray(response) ? response : [{
-            type: 'tool-call', toolCallId: CallId(`call-${calls.length}`), toolName, input: response as ChatToolCallBlock['input']
-        }]
-        const toolCalls = content.filter(block => block.type === 'tool-call')
-        const text = content.filter(block => block.type === 'text').map(block => block.text).join('')
-        return { text, toolCalls, content, finish: { kind: toolCalls.length ? 'tool-calls' : 'stop' } }
-    }
-    return { chat, calls }
-}
-
-export function toolFeedback({ messages }: ChatOptions) {
-    return messages.flatMap(message => message.content).filter(block => block.type === 'tool-result')
-}
-
-export const createCapturedLogger = () => {
-    const info: string[] = []
-    const warnings: unknown[][] = []
-    const errors: unknown[][] = []
-    return {
-        logger: {
-            info: (message: unknown) => info.push(String(message)),
-            warn: (...args: unknown[]) => warnings.push(args),
-            error: (...args: unknown[]) => errors.push(args)
-        } as unknown as Logger,
-        info,
-        warnings,
-        errors
-    }
-}
 
 export const scope: MemoryScope = {
     conversationId: 'conversation-1',
     presetId: 'preset-1'
 }
 
-export const createMemoryEntry = (
-    id: string,
-    status: 'active' | 'archived' = 'active'
-): MemoryEntryRecord => {
+export const createMemoryEntry = (id: string): MemoryEntryRecord => {
     const now = new Date('2026-07-01T00:00:00.000Z')
     return {
         id,
         presetId: scope.presetId,
         speakerKeys: [],
         type: 'fact',
-        status,
+        status: 'active',
         content: `content-${id}`,
         keywords: ['keyword'],
         summary: `summary-${id}`,
@@ -95,27 +42,15 @@ export const createSnapshotItem = (
             searchKeywords: [],
             maxCandidates: 3
         },
-        matchedMemories: [
-            {
-                type: 'fact',
-                content: 'matched memory',
-                keywords: ['memory'],
-                summary: 'matched summary',
-                sentiment: '平静',
-                importance: 0.5,
-                createdAt: new Date('2026-07-01T00:00:00.000Z'),
-                updatedAt: new Date('2026-07-01T00:00:00.000Z')
-            }
-        ]
+        matchedMemories: []
     }
 }
 
 export const waitFor = async (
     predicate: () => boolean,
-    description: string,
-    timeout = 1000
+    description: string
 ) => {
-    const deadline = Date.now() + timeout
+    const deadline = Date.now() + 1000
     while (!predicate()) {
         if (Date.now() >= deadline) {
             throw new Error(`Timed out waiting for ${description}`)
@@ -123,19 +58,3 @@ export const waitFor = async (
         await new Promise((resolve) => setTimeout(resolve, 5))
     }
 }
-
-export const createDreamRunResult = (): DreamRunResult => ({
-    untouchedSeedIds: [],
-    status: 'completed',
-    processedCount: 0,
-    unprocessedMemoryIds: [],
-    skippedBatches: [],
-    entryCount: 0,
-    batchCount: 0,
-    kept: 0,
-    merged: 0,
-    split: 0,
-    updated: 0,
-    archived: 0,
-    skipped: 0
-})

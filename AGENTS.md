@@ -78,13 +78,10 @@ livingmemory/
 │   │           ├── session/    # Dream 会话：批次状态、历史压缩、会话工具
 │   │           └── worker/     # 语义分组 Worker 的客户端、协议与入口
 ├── tests/
-│   ├── setup.ts                # 注册 node:test 的全局测试函数与生命周期钩子
 │   ├── persistence-test-utils.ts # 内存 SQLite 的仓储测试环境
-│   ├── worker-test-utils.ts    # 测试使用的 Worker 产物路径
-│   ├── tool-test-utils.ts      # 工具调用上下文与执行辅助
-│   ├── workflow-test-utils.ts  # 工作流测试的日志捕获、作用域与等待辅助
+│   ├── workflow-test-utils.ts  # 工作流测试的作用域、测试数据与等待辅助
 │   ├── chat-history-test-utils.ts # 框架历史查询夹具，覆盖缓冲滚动、真实时间和实际发送归属
-│   └── *.spec.ts               # 各模块的单元和集成测试
+│   └── *.spec.ts               # 身份迁移、事务、异步时序和 Worker 集成测试
 ├── scripts/
 │   ├── build.mjs               # 打包服务端与 WebUI，串行执行 Worker 构建
 │   ├── build-client.mjs        # 构建 WebUI，开发时监听改动并通知模板项目

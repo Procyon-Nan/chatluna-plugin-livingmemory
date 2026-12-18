@@ -21,6 +21,7 @@ import {
     type VectorIndexRebuildRepository
 } from './rebuild.ts'
 import type { LivingMemoryVectorIndexWorkerClient } from './worker_client.ts'
+import { VECTOR_INDEX_SCHEMA_VERSION } from './worker/schema.ts'
 import type { VectorIndexInspection } from './worker_protocol.ts'
 
 const VECTOR_STORAGE_ENGINE = 'pglite-pgvector' as const
@@ -40,7 +41,6 @@ interface VectorIndexMaintenanceOptions {
     repository: LivingMemoryVectorIndexRepository
     worker: () => LivingMemoryVectorIndexWorkerClient
     operationGate: VectorIndexOperationGate
-    schemaVersion: number
     indexDirectory: string
     finalizeRebuild: (
         input: {
@@ -173,7 +173,7 @@ export class LivingMemoryVectorIndexMaintenance {
         inspection: VectorIndexInspection,
         dimension: number
     ) {
-        const { config, schemaVersion } = this.options
+        const { config } = this.options
         if (inspection.manifest === null) {
             return 'index manifest is missing'
         }
@@ -200,9 +200,9 @@ export class LivingMemoryVectorIndexMaintenance {
         }
 
         const manifest = inspection.manifest
-        if (manifest.schemaVersion !== schemaVersion) {
+        if (manifest.schemaVersion !== VECTOR_INDEX_SCHEMA_VERSION) {
             return (
-                `schema version changed: expected=${schemaVersion}, ` +
+                `schema version changed: expected=${VECTOR_INDEX_SCHEMA_VERSION}, ` +
                 `actual=${manifest.schemaVersion}`
             )
         }
@@ -230,7 +230,6 @@ export class LivingMemoryVectorIndexMaintenance {
             config,
             repository,
             indexDirectory,
-            schemaVersion,
             operationGate
         } = this.options
         await this.runOperation(
@@ -239,7 +238,7 @@ export class LivingMemoryVectorIndexMaintenance {
             reason,
             async (id) => {
                 const manifest: MemoryVectorIndexManifest = {
-                    schemaVersion,
+                    schemaVersion: VECTOR_INDEX_SCHEMA_VERSION,
                     embeddingModelId: config.embeddingModel,
                     dimension,
                     storageEngine: VECTOR_STORAGE_ENGINE,

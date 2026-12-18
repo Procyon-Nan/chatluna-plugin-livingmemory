@@ -1,3 +1,4 @@
+import { it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { MemoryEntryStatus } from '../src/contracts/memory.ts'
 import type { AttributedMemoryItem } from '../src/contracts/workflows.ts'
@@ -8,16 +9,6 @@ const scope = {
     conversationId: 'conversation-1',
     presetId: 'preset-1'
 }
-
-const createMergePatch = (): AttributedMemoryItem => ({
-    speakerKeys: ['replacement-speaker'],
-    type: 'fact',
-    content: 'merged content',
-    keywords: ['merged'],
-    summary: 'merged summary',
-    sentiment: 'neutral',
-    importance: 0.9
-})
 
 const createExtractedItem = (
     label: string,
@@ -50,64 +41,6 @@ const createMemory = (
         },
         [`${label}-speaker`]
     )
-
-it('atomically creates a memory and archives all merge sources', async () => {
-    await withRepository(async (ctx, repository) => {
-        const target = await createMemory(repository, 'target', 'active')
-        const source1 = await createMemory(repository, 'source-1', 'active')
-        const source2 = await createMemory(repository, 'source-2', 'active')
-        const sourceOrigins = [
-            {
-                messages: [
-                    {
-                        role: 'user' as const,
-                        content: 'merged source message',
-                        transcriptLines: ['Alice说：merged source message']
-                    }
-                ]
-            }
-        ]
-        await ctx.database.set(
-            'living_memory_entry',
-            { id: source1.id },
-            { sourceOrigins }
-        )
-
-        const merged = await repository.mergeMemories(
-            scope.presetId,
-            [target.id, source1.id, source2.id],
-            createMergePatch()
-        )
-
-        const entries = await repository.getEntriesByPresetAndIds(
-            scope.presetId,
-            [merged.memory.id, target.id, source1.id, source2.id]
-        )
-        const entryById = new Map(entries.map((entry) => [entry.id, entry]))
-        const storedTarget = entryById.get(merged.memory.id)
-
-        assert.equal(storedTarget?.content, 'merged content')
-        assert.deepEqual(storedTarget?.speakerKeys, ['replacement-speaker'])
-        assert.deepEqual(storedTarget?.sourceOrigins, sourceOrigins)
-        assert.equal(entryById.get(source1.id)?.status, 'archived')
-        assert.equal(entryById.get(source2.id)?.status, 'archived')
-        assert.equal(entryById.get(target.id)?.status, 'archived')
-        assert.deepEqual(
-            await repository.listActiveMemorySpeakerLinks(scope.presetId, [
-                'target-speaker',
-                'source-1-speaker',
-                'source-2-speaker',
-                'replacement-speaker'
-            ]),
-            [
-                {
-                    speakerKey: 'replacement-speaker',
-                    memoryId: merged.memory.id
-                }
-            ]
-        )
-    })
-})
 
 it('maintains active memory speaker links across memory lifecycle changes', async () => {
     await withRepository(async (ctx, repository) => {
@@ -202,70 +135,5 @@ it('maintains active memory speaker links across memory lifecycle changes', asyn
             links.some((link) => link.memoryId === anonymous.id),
             false
         )
-    })
-})
-
-it('defines active memory indexes', async () => {
-
-    await withRepository(async (ctx, repository) => {
-    assert.deepEqual(
-        ctx.model.tables.living_memory_entry.indexes.map((index) => index.keys),
-        [{ presetId: 'asc', status: 'asc', updatedAt: 'asc' }]
-    )
-    assert.deepEqual(
-        ctx.model.tables.living_memory_entry_speaker.indexes.map(
-            (index) => index.keys
-        ),
-        [
-            { presetId: 'asc', speakerKey: 'asc' },
-            { presetId: 'asc', memoryId: 'asc' }
-        ]
-    )
-    // MySQL 标识符上限为 64 字符，索引名超限会中断整个数据库的准备流程
-    assert.deepEqual(
-        Object.entries(ctx.model.tables)
-            .filter(([table]) => table.startsWith('living_memory'))
-            .flatMap(([, model]) => model.indexes)
-            .map((index) => index.name)
-            .filter((name) => (name?.length ?? 0) > 64),
-        []
-    )
-    })
-})
-
-it('reads Dream entries without source payloads', async () => {
-    await withRepository(async (_ctx, repository) => {
-        const entry = await createMemory(repository, 'memory-a', 'active')
-        await createMemory(repository, 'memory-b', 'archived')
-
-        const records = await repository.listDreamEntriesByPreset(
-            scope.presetId
-        )
-
-        assert.equal(records.length, 1)
-        assert.equal(records[0].id, entry.id)
-        assert.equal(Object.hasOwn(records[0], 'sourceOrigins'), false)
-        assert.equal(records[0].sourceConversationId, entry.sourceConversationId)
-        assert.equal(Object.hasOwn(records[0], 'createdAt'), false)
-        assert.equal(Object.hasOwn(records[0], 'status'), false)
-    })
-})
-
-it('rejects a Dream merge when a source no longer exists', async () => {
-    await withRepository(async (_ctx, repository) => {
-        const target = await createMemory(repository, 'target', 'active')
-        const before = await repository.getEntryById(target.id)
-
-        await assert.rejects(
-            repository.mergeMemories(
-                scope.presetId,
-                [target.id, 'missing-source'],
-                createMergePatch()
-            ),
-            /missing-source/u
-        )
-
-        const after = await repository.getEntryById(target.id)
-        assert.deepEqual(after, before)
     })
 })

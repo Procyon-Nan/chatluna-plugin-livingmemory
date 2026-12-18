@@ -31,26 +31,12 @@ import {
     VectorIndexPresetMutationQueue
 } from './operation_gate.ts'
 import { VectorIndexStatusStore } from './status_store.ts'
-import { VECTOR_INDEX_SCHEMA_VERSION } from './worker/schema.ts'
 import { LivingMemoryVectorIndexWorkerClient } from './worker_client.ts'
 import type { VectorIndexInspection } from './worker_protocol.ts'
 import {
     acquireVectorIndexGeneration,
     type LivingMemoryVectorIndexGeneration
 } from './generation_coordinator.ts'
-
-export type VectorIndexWorkerFactory = (
-    onFailure: (error: Error) => void,
-    onWarning: (error: Error) => void
-) => LivingMemoryVectorIndexWorkerClient
-
-interface VectorIndexServiceOptions {
-    schemaVersion?: number
-    workerFactory?: VectorIndexWorkerFactory
-}
-
-const createDefaultWorker: VectorIndexWorkerFactory = (onFailure, onWarning) =>
-    new LivingMemoryVectorIndexWorkerClient(undefined, onFailure, onWarning)
 
 export class LivingMemoryVectorIndexService
     implements DreamVectorProvider, MemoryIndexMutationSink, MemoryVectorSearch
@@ -66,7 +52,6 @@ export class LivingMemoryVectorIndexService
     private readonly previousDatabaseDirectory: string
     private readonly maintenance: LivingMemoryVectorIndexMaintenance
     private readonly directorySwitch: VectorIndexDirectorySwitch
-    private readonly workerFactory: VectorIndexWorkerFactory
     private worker: LivingMemoryVectorIndexWorkerClient | null = null
     private initialization: Promise<void> | null = null
     private maintenanceTail: Promise<void> = Promise.resolve()
@@ -78,17 +63,11 @@ export class LivingMemoryVectorIndexService
     constructor(
         private readonly ctx: Context,
         config: { embeddingModel: string },
-        private readonly repository: LivingMemoryVectorIndexRepository,
-        options: VectorIndexServiceOptions = {}
+        private readonly repository: LivingMemoryVectorIndexRepository
     ) {
         this.status = new VectorIndexStatusStore(() => ctx.emit('livingmemory/index-change'))
-        const schemaVersion =
-            options.schemaVersion ?? VECTOR_INDEX_SCHEMA_VERSION
-        this.workerFactory = options.workerFactory ?? createDefaultWorker
-        this.directorySwitch = new VectorIndexDirectorySwitch({
-            reportWarning: (warning) =>
-                this.ctx.logger.warn(`索引目录维护提示，${warning}`)
-        })
+        this.directorySwitch = new VectorIndexDirectorySwitch(warning =>
+            this.ctx.logger.warn(`索引目录维护提示，${warning}`))
 
         const indexDirectory = resolveDataPath(ctx, undefined, 'living-memory')
         this.databaseDirectory = resolve(
@@ -104,7 +83,6 @@ export class LivingMemoryVectorIndexService
             config,
             repository,
             operationGate: this.operationGate,
-            schemaVersion,
             indexDirectory,
             finalizeRebuild: (input, transferCleanupOwnership) =>
                 this.finalizeRebuild(input, transferCleanupOwnership),
@@ -135,7 +113,7 @@ export class LivingMemoryVectorIndexService
 
         try {
             this.operationGate.assertAccepting()
-            this.worker = this.workerFactory(
+            this.worker = new LivingMemoryVectorIndexWorkerClient(
                 (error) => this.recordWorkerFailure(error),
                 (warning) =>
                     this.ctx.logger.warn('索引工作线程警告 %o', warning)
@@ -204,12 +182,6 @@ export class LivingMemoryVectorIndexService
 
     getStatus(): MemoryVectorIndexStatus {
         return this.status.snapshot()
-    }
-
-    async waitForInitialization() {
-        if (this.initialization !== null) {
-            await this.initialization
-        }
     }
 
     async readVectorSnapshot(

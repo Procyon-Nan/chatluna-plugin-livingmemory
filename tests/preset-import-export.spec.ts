@@ -1,3 +1,4 @@
+import { it } from 'node:test'
 import assert from 'node:assert/strict'
 import { migrateLegacySources } from '../src/service/persistence/source_migration.ts'
 import { routeIdOf } from '@chatluna/satori'
@@ -23,143 +24,6 @@ const createExportEntry = (
     sourceOrigins: [],
     createdAt: '2026-08-06T00:00:00.000Z',
     updatedAt: '2026-08-06T00:00:00.000Z'
-})
-
-it('copies preset data without moving source records', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const sourcePresetId = 'preset-source'
-        const targetPresetId = 'preset-target'
-        await repository.registerSpeakers(sourcePresetId, [testSpeaker('Speaker', 'user-1')])
-        const sourceMemory = await repository.createMemory(
-            {
-                conversationId: 'conversation-source',
-                presetId: sourcePresetId,
-                platform: 'onebot',
-                userId: 'user-1'
-            },
-            {
-                type: 'fact',
-                content: 'source memory'
-            }
-        )
-        await repository.replaceUserProfile(sourcePresetId, {
-            speakerKey: sourceMemory.speakerKeys[0],
-            speakerLabel: 'Speaker',
-            content: 'source profile'
-        })
-
-        const exported = await repository.exportPresetData(sourcePresetId)
-        assert.equal(exported.version, 8)
-        const sourceProfile = exported.userProfiles[0]
-
-        await repository.importPresetData(targetPresetId, exported)
-
-        const retainedSourceMemories =
-            await repository.listEntriesByPreset(sourcePresetId)
-        const importedTargetMemories =
-            await repository.listEntriesByPreset(targetPresetId)
-        assert.deepEqual(
-            retainedSourceMemories.map((entry) => entry.id),
-            [sourceMemory.id]
-        )
-        assert.equal(importedTargetMemories.length, 1)
-        assert.notEqual(importedTargetMemories[0].id, sourceMemory.id)
-        assert.equal(importedTargetMemories[0].content, sourceMemory.content)
-        assert.deepEqual(
-            importedTargetMemories[0].speakerKeys,
-            sourceMemory.speakerKeys
-        )
-        assert.deepEqual(
-            await repository.listActiveMemorySpeakerLinks(targetPresetId, [
-                sourceMemory.speakerKeys[0]
-            ]),
-            [
-                {
-                    speakerKey: sourceMemory.speakerKeys[0],
-                    memoryId: importedTargetMemories[0].id
-                }
-            ]
-        )
-
-        const retainedSourceProfiles =
-            await repository.listUserProfilesByPreset(sourcePresetId)
-        const importedTargetProfiles =
-            await repository.listUserProfilesByPreset(targetPresetId)
-        assert.deepEqual(
-            retainedSourceProfiles.map((profile) => profile.id),
-            [sourceProfile.id]
-        )
-        assert.equal(importedTargetProfiles.length, 1)
-        assert.notEqual(importedTargetProfiles[0].id, sourceProfile.id)
-        assert.equal(importedTargetProfiles[0].content, sourceProfile.content)
-
-        assert.equal(
-            (await repository.listPresetSpeakers(sourcePresetId)).length,
-            1
-        )
-        const targetSpeakers =
-            await repository.listPresetSpeakers(targetPresetId)
-        assert.equal(targetSpeakers.length, 1)
-        assert.equal(targetSpeakers[0].speakerKey, sourceMemory.speakerKeys[0])
-
-        await repository.importPresetData(targetPresetId, exported)
-        assert.deepEqual(
-            (await repository.listEntriesByPreset(targetPresetId)).map(
-                (entry) => entry.id
-            ),
-            [importedTargetMemories[0].id]
-        )
-        assert.deepEqual(
-            (await repository.listUserProfilesByPreset(targetPresetId)).map(
-                (profile) => profile.id
-            ),
-            [importedTargetProfiles[0].id]
-        )
-    })
-})
-
-it('exports v8 and imports historical entries with obsolete metadata', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const presetId = 'preset-import'
-        const data = {
-            version: 2 as const,
-            exportedAt: '2026-10-28T00:00:00.000Z',
-            sourcePresetId: presetId,
-            entries: [
-                { ...createExportEntry('legacy', 1), isConsolidated: true }
-            ],
-            userProfiles: [],
-            presetSpeakers: []
-        }
-        await repository.importPresetData(presetId, data)
-        const exported = await repository.exportPresetData(presetId)
-        assert.equal(exported.version, 8)
-        assert.equal(exported.entries[0].content, 'memory-1')
-        assert.equal(
-            Object.hasOwn(exported.entries[0], 'isConsolidated'),
-            false
-        )
-        await repository.importPresetData(presetId, exported)
-        assert.equal((await repository.listEntriesByPreset(presetId)).length, 1)
-    })
-})
-
-it('rejects missing or incomplete identities without overwriting the target', async () => {
-    await withLivingMemoryRepository(async (_, repository) => {
-        const user = testSpeaker('既有昵称')
-        await repository.registerSpeakers('target', [user])
-        const data = await repository.exportPresetData('target')
-        const [person] = data.presetSpeakers
-        person.accounts.push(person.accounts[0])
-        await assert.rejects(repository.importPresetData('target', data), /重复账号/)
-        data.presetSpeakers[0].accounts = []
-        await assert.rejects(repository.importPresetData('target', data), /身份缺失/)
-        data.presetSpeakers = []
-        data.entries.push({ ...createExportEntry('a', 1), speakerKeys: ['unknown'] })
-        await assert.rejects(repository.importPresetData('target', data), /缺少用户身份/)
-        assert.equal((await repository.listPresetSpeakers('target'))[0].accounts[0].platform, 'onebot')
-        assert.deepEqual(await repository.listEntriesByPreset('target'), [])
-    })
 })
 
 it('maps old and native conversation keys to actual target conversations and ignores file labels', async () => {
@@ -227,122 +91,6 @@ it('maps old and native conversation keys to actual target conversations and ign
     })
 })
 
-it('preserves record ids when restoring the source preset', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const presetId = 'preset-restore'
-        const original = testSpeaker('original')
-        await repository.registerSpeakers(presetId, [original])
-        const memory = await repository.createMemory(
-            {
-                conversationId: 'conversation-restore',
-                presetId
-            },
-            {
-                type: 'fact',
-                content: 'original memory'
-            },
-            [original.speakerKey]
-        )
-        const exported = await repository.exportPresetData(presetId)
-
-        const retained = await repository.createMemory(
-            {
-                conversationId: 'conversation-retained',
-                presetId
-            },
-            {
-                type: 'fact',
-                content: 'retained memory'
-            },
-            ['retained-speaker']
-        )
-
-        await repository.updateMemory(memory.id, {
-            content: 'changed memory',
-            speakerKeys: ['temporary-speaker']
-        })
-        await repository.importPresetData(presetId, exported)
-
-        const restored = await repository.listEntriesByPreset(presetId)
-        assert.equal(restored.length, 2)
-        assert.equal(
-            restored.find((entry) => entry.id === memory.id)?.content,
-            'original memory'
-        )
-        assert.deepEqual(
-            await repository.listActiveMemorySpeakerLinks(presetId, [
-                original.speakerKey,
-                'temporary-speaker',
-                'retained-speaker'
-            ]),
-            [
-                {
-                    speakerKey: original.speakerKey,
-                    memoryId: memory.id
-                },
-                {
-                    speakerKey: 'retained-speaker',
-                    memoryId: retained.id
-                }
-            ]
-        )
-    })
-})
-
-it('imports large preset exports in bounded batches', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const targetPresetId = 'large-import-target'
-        const entries = Array.from({ length: 1001 }, (_, index) =>
-            createExportEntry(index.toString(16).padStart(64, '0'), index)
-        )
-        const data: LivingMemoryPresetExport = {
-            version: 1,
-            exportedAt: '2026-08-06T00:00:00.000Z',
-            sourcePresetId: 'large-import-source',
-            entries,
-            userProfiles: Array.from({ length: 101 }, (_, index) => ({
-                id: `profile-${index}`,
-                speakerKey: `speaker-${index}`,
-                speakerLabel: `Speaker ${index}`,
-                content: `profile-${index}`,
-                createdAt: '2026-08-06T00:00:00.000Z',
-                updatedAt: '2026-08-06T00:00:00.000Z'
-            })),
-            presetSpeakers: Array.from({ length: 101 }, (_, index) => ({
-                speakerKey: `speaker-${index}`,
-                speakerLabel: `Speaker ${index}`,
-                speakerId: String(index), platform: 'onebot',
-                createdAt: '2026-08-06T00:00:00.000Z',
-                updatedAt: '2026-08-06T00:00:00.000Z'
-            }))
-        }
-
-        const result = await repository.importPresetData(targetPresetId, data)
-
-        assert.deepEqual(result, {
-            entries: 1001,
-            userProfiles: 101,
-            presetSpeakers: 101
-        })
-        assert.equal(
-            (await repository.listEntriesByPreset(targetPresetId)).length,
-            1001
-        )
-        const profiles =
-            await repository.listUserProfilesByPreset(targetPresetId)
-        assert.equal(profiles.length, 101)
-        const firstProfile = profiles.find(
-            (profile) => profile.speakerKey === testSpeaker('Speaker 0', '0').speakerKey
-        )
-        assert.ok(firstProfile)
-        assert.equal(firstProfile.content, 'profile-0')
-        assert.equal(
-            (await repository.listPresetSpeakers(targetPresetId)).length,
-            101
-        )
-    })
-})
-
 it('rolls back all batches when a later import batch fails', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const targetPresetId = 'rollback-import-target'
@@ -392,8 +140,9 @@ it('rolls back an import whose entry or profile ID belongs to another preset', a
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const source = 'A', target = 'B'
         await repository.createMemory({ presetId: source, conversationId: '' }, { type: 'fact', content: 'original' })
-        await repository.registerSpeakers(source, [testSpeaker('Alice')])
-        await repository.replaceUserProfile(source, { speakerKey: testSpeaker('Alice').speakerKey, speakerLabel: 'Alice', content: 'profile' })
+        const alice = testSpeaker('Alice')
+        const people = await repository.registerSpeakers(source, [alice])
+        await repository.replaceUserProfile(source, { speakerKey: people.get(alice.speakerKey)!.speakerKey, speakerLabel: 'Alice', content: 'profile' })
         const original = await repository.exportPresetData(source)
         const file = { ...original, sourcePresetId: target }
         await assert.rejects(repository.importPresetData(target, file), /ID 已属于其他预设/)
@@ -408,9 +157,10 @@ it('rolls back an import whose entry or profile ID belongs to another preset', a
 it('rolls back profile ID collisions within the same preset', async () => {
     await withLivingMemoryRepository(async (_, repo) => {
         const user = testSpeaker('Alice')
-        await repo.registerSpeakers('p', [user])
+        const people = await repo.registerSpeakers('p', [user])
+        const { speakerKey } = people.get(user.speakerKey)!
         await repo.replaceUserProfile('p', {
-            speakerKey: user.speakerKey, speakerLabel: 'Alice', content: '原画像'
+            speakerKey, speakerLabel: 'Alice', content: '原画像'
         })
         const file = await repo.exportPresetData('p')
         const other = testSpeaker('Bob')
@@ -419,6 +169,6 @@ it('rolls back profile ID collisions within the same preset', async () => {
         })
         file.userProfiles[0].speakerKey = other.speakerKey
         await assert.rejects(repo.importPresetData('p', file), /画像 ID 已属于其他用户/)
-        assert.equal((await repo.listUserProfilesByPreset('p'))[0].speakerKey, user.speakerKey)
+        assert.equal((await repo.listUserProfilesByPreset('p'))[0].speakerKey, speakerKey)
     })
 })

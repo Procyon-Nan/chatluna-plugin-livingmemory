@@ -3,11 +3,10 @@ import { formatXmlBlock } from '../prompts/prompt_format.ts'
 import type IdentityService from '@chatluna/identity'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 import { accountKey, applyIdentities, boundAccounts, planIdentities, type Roster } from './identity.ts'
-import { createSpeakerKey } from '../memory/speaker_identity.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type {
-    MemorySpeaker,
+    SpeakerAccount,
     TurnSpeaker,
     PresetSpeakerRecord,
     UserProfileInput,
@@ -31,7 +30,7 @@ function indexAccounts(people: PresetSpeakerRecord[]) {
     const index = new Map<string, PresetSpeakerRecord>()
     for (const person of people) {
         for (const account of person.accounts) {
-            index.set(createSpeakerKey(account.platform, account.speakerId), person)
+            index.set(accountKey(account), person)
         }
     }
     return index
@@ -128,13 +127,13 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
         })
     }
 
-    async registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {
+    async registerSpeakers(presetId: string, speakers: SpeakerAccount[]) {
         if (!speakers.length) return new Map<string, PresetSpeakerRecord>()
         let cached = await this.byAccount(presetId)
         // 绑定事件还在预设队列中时，避免给同组的新账号重复建档。
-        const overlaps = speakers.some(({ platform, speakerId }) => {
-            if (cached.has(createSpeakerKey(platform, speakerId))) return false
-            const members = boundAccounts(this.bindings, { platform, speakerId, nickname: '' })
+        const overlaps = speakers.some(account => {
+            if (cached.has(accountKey(account))) return false
+            const members = boundAccounts(this.bindings, account)
             return members?.some(member => cached.has(accountKey(member)))
         })
         if (overlaps) {
@@ -142,9 +141,9 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
             cached = await this.byAccount(presetId)
         }
         const unchanged = speakers.every(speaker => {
-            const person = cached.get(createSpeakerKey(speaker.platform, speaker.speakerId))
+            const person = cached.get(accountKey(speaker))
             const account = person?.accounts.find(a => a.platform === speaker.platform && a.speakerId === speaker.speakerId)
-            return account?.nickname === (speaker.nickname ?? speaker.speakerLabel)
+            return account?.nickname === speaker.nickname
         })
         if (unchanged) return cached
         const index = await this.transact(async database => {
@@ -153,9 +152,8 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
             const changes = new Set<PresetSpeakerRecord>()
             const now = new Date()
             for (const speaker of speakers) {
-                const { platform, speakerId, speakerKey } = speaker
-                const nickname = speaker.nickname ?? speaker.speakerLabel
-                const key = createSpeakerKey(platform, speakerId)
+                const { platform, speakerId, nickname } = speaker
+                const key = accountKey(speaker)
                 const previous = current.get(key)
                 if (previous) {
                     const account = previous.accounts.find(a => a.platform === platform && a.speakerId === speakerId)!
@@ -165,6 +163,7 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
                     changes.add(previous)
                     continue
                 }
+                const speakerKey = randomUUID()
                 const account = { platform, speakerId, nickname }
                 const members = boundAccounts(this.bindings, account) ?? [account]
                 const accounts = members.map(member => accountKey(member) === key ? account : member)
@@ -172,7 +171,7 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
                 const first = speakers.find(a => a.platform === primary.platform && a.speakerId === primary.speakerId)
                 const person = {
                     id: createPresetSpeakerId(presetId, speakerKey), presetId, speakerKey,
-                    speakerLabel: first?.nickname ?? first?.speakerLabel ?? nickname, accounts,
+                    speakerLabel: first?.nickname ?? nickname, accounts,
                     createdAt: now, updatedAt: now
                 }
                 for (const member of accounts) current.set(accountKey(member), person)

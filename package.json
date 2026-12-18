@@ -43,7 +43,7 @@
         "build": "tsc -p tsconfig.json && node scripts/build.mjs",
         "clean": "node scripts/clean.mjs",
         "pub": "npm run clean && npm run build && npm publish",
-        "test": "node scripts/build-workers.mjs && node --test --test-concurrency=1 --experimental-transform-types --import ./tests/setup.ts \"tests/**/*.spec.ts\""
+        "test": "node scripts/build-workers.mjs && node --test --test-concurrency=1 --experimental-transform-types \"tests/**/*.spec.ts\""
     },
     "dependencies": {
         "@chatluna/server": "*",

@@ -83,11 +83,10 @@ export class LivingMemoryVectorIndexWorkerClient {
     private disposePromise: Promise<void> | null = null
 
     constructor(
-        workerPath = resolveWorkerArtifact('vector-index-worker.mjs'),
-        private readonly onFailure?: (error: Error) => void,
-        private readonly onWarning?: (error: Error) => void
+        private readonly onFailure: (error: Error) => void,
+        private readonly onWarning: (error: Error) => void
     ) {
-        this.worker = new Worker(workerPath)
+        this.worker = new Worker(resolveWorkerArtifact('vector-index-worker.mjs'))
         this.exitPromise = new Promise((resolve) => {
             this.resolveExit = resolve
         })
@@ -97,7 +96,7 @@ export class LivingMemoryVectorIndexWorkerClient {
                 response: VectorIndexWorkerResponse | VectorIndexWorkerWarning
             ) => {
                 if (response.type === 'warning') {
-                    this.onWarning?.(deserializeError(response.error))
+                    this.onWarning(deserializeError(response.error))
                     return
                 }
                 this.handleResponse(response)
@@ -309,7 +308,7 @@ export class LivingMemoryVectorIndexWorkerClient {
     private fail(error: Error) {
         if (this.failure === null) {
             this.failure = error
-            this.onFailure?.(error)
+            this.onFailure(error)
         }
         for (const pending of this.pending.values()) {
             pending.reject(this.failure)

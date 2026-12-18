@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import type { Logger } from 'cordis'
 import { MemoryInputError, missingMemory } from '../memory/errors.ts'
 import type {
@@ -69,8 +68,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         windowSpeakers: ExtractionPayload['speakers']
     ) {
         return this.runPresetMutation(scope.presetId, async () => {
-            const people = await this.repository.registerSpeakers(scope.presetId,
-                windowSpeakers.map(speaker => ({ ...speaker, speakerKey: randomUUID() })))
+            const people = await this.repository.registerSpeakers(scope.presetId, windowSpeakers)
             const records = await this.repository.appendMemories(scope, sourceOriginMessages,
                 extracted.map(item => ({
                     ...item,

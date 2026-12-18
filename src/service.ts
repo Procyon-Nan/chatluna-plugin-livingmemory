@@ -116,10 +116,8 @@ export default class LivingmemoryService extends Service {
             this.presetPersona,
             this.repository.userProfiles.queue
         )
-        this.dreamWorker = new LivingMemoryDreamWorkerClient({
-            onFailure: (error) =>
-                ctx.logger.error('Dream 工作线程故障 %o', error)
-        })
+        this.dreamWorker = new LivingMemoryDreamWorkerClient(error =>
+            ctx.logger.error('Dream 工作线程故障 %o', error))
         const dream = new LivingMemoryDreamService(
             ctx,
             config,

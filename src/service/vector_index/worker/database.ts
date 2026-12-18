@@ -56,31 +56,16 @@ const removeDirectory = (directory: string) => {
     rmSync(directory, { recursive: true, force: true })
 }
 
-interface VectorIndexDatabaseOptions {
-    removeDirectory?: (directory: string) => void
-    reportWarning?: (warning: Error) => void
-    analyze?: typeof analyzeVectorIndex
-}
-
 export class LivingMemoryVectorIndexDatabase {
     private database: PGlite | null = null
     private activeDatabaseDirectory: string | null = null
     private rebuildDatabaseDirectory: string | null = null
     private mode: 'active' | 'rebuild' | null = null
 
-    private readonly removeDatabaseDirectory: (directory: string) => void
-    private readonly reportWarning: (warning: Error) => void
-    private readonly analyze: typeof analyzeVectorIndex
     private readonly ownershipEndpoint =
         new LivingMemoryVectorIndexOwnershipEndpoint()
 
-    constructor(options: VectorIndexDatabaseOptions = {}) {
-        this.removeDatabaseDirectory =
-            options.removeDirectory ?? removeDirectory
-        this.reportWarning =
-            options.reportWarning ?? ((warning) => process.emitWarning(warning))
-        this.analyze = options.analyze ?? analyzeVectorIndex
-    }
+    constructor(private readonly reportWarning: (warning: Error) => void) {}
 
     async open(
         databaseDirectory: string,
@@ -313,7 +298,7 @@ export class LivingMemoryVectorIndexDatabase {
                 `vector index rebuild count mismatch: expected=${expectedCount}, actual=${indexedCount}`
             )
         }
-        await this.analyze(database)
+        await analyzeVectorIndex(database)
         await this.closeConnection()
         this.mode = null
         return { indexedCount }
@@ -365,7 +350,7 @@ export class LivingMemoryVectorIndexDatabase {
         previousDatabaseDirectory: string
     ) {
         await this.closeConnection()
-        this.removeDatabaseDirectory(databaseDirectory)
+        removeDirectory(databaseDirectory)
         renameSync(previousDatabaseDirectory, databaseDirectory)
         this.database = await this.openConnection(databaseDirectory)
         this.mode = 'active'
@@ -382,7 +367,7 @@ export class LivingMemoryVectorIndexDatabase {
 
     private cleanupDatabaseDirectory(directory: string, operation: string) {
         try {
-            this.removeDatabaseDirectory(directory)
+            removeDirectory(directory)
         } catch (error) {
             const message =
                 error instanceof Error ? error.message : String(error)

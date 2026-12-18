@@ -19,7 +19,7 @@ import { userProfileResultTool } from './prompts/memory_tools.ts'
 import { buildUserProfilePrompts } from './prompts/user_profile.ts'
 import { invokeStructuredOutput } from './workflows/structured_output.ts'
 import { normalizeSpeakerKeys } from './memory/speaker_identity.ts'
-import { SerialTaskQueue } from './shared/serial_task_queue.ts'
+import type { SerialTaskQueue } from './shared/serial_task_queue.ts'
 
 export const normalizeManualUserProfileContent = (content: string) => {
     const normalized = content.trim()
@@ -73,7 +73,7 @@ export class LivingMemoryUserProfileService {
         private readonly repository: UserProfileRepository &
             UserProfileMemoryRepository,
         private readonly presetPersona: PresetPersonaResolver,
-        private readonly queue = new SerialTaskQueue()
+        private readonly queue: SerialTaskQueue
     ) {}
 
     async regenerate(

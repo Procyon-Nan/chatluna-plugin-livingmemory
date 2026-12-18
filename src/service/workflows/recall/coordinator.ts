@@ -7,7 +7,6 @@ import { isModelConfigured, toError } from '../../shared/utils.ts'
 import { SerialTaskQueue } from '../../shared/serial_task_queue.ts'
 import { memorySourceId, scopeKey, snapshotScopeOf } from '../../memory/helpers.ts'
 import { renderSnapshotText } from '../../memory/snapshot/snapshot_text.ts'
-import { renderLivingMemoryTranscript } from '../../transcript/transcript_renderer.ts'
 import type { LivingMemoryAgenticRecallExecutor } from './agentic_recall.ts'
 import type { SnapshotRepository } from '../../../contracts/workflows.ts'
 import type { ChatHistoryScope, LivingMemoryChatHistory } from '../../chat_history.ts'
@@ -43,7 +42,7 @@ export class LivingMemoryRecallCoordinator {
         private readonly repository: RecallWorkflowRepository,
         private readonly agenticRecall: RecallAgenticExecutor,
         private readonly logger: Pick<Logger, 'warn'>,
-        private readonly renderHistory: (messages: LivingMemoryTranscriptMessage[], presetId: string) => string | Promise<string> = renderLivingMemoryTranscript
+        private readonly renderHistory: (messages: LivingMemoryTranscriptMessage[], presetId: string) => Promise<string>
     ) {}
 
     async queue(

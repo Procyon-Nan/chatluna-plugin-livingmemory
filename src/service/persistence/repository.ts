@@ -13,7 +13,7 @@ import type {
     SnapshotScope,
     MemorySourceMessage,
     MemoryUpdatePatch,
-    MemorySpeaker,
+    SpeakerAccount,
     PresetSpeakerRecord,
     UserProfileInput,
     UserProfileRecord
@@ -53,7 +53,7 @@ export class LivingMemoryRepository
     private readonly presetPersonas: LivingMemoryPresetPersonaRepository
     private readonly transactions = new SerialTaskQueue()
 
-    constructor(private readonly ctx: Context, model = '无') {
+    constructor(private readonly ctx: Context, model: string) {
         this.entries = new LivingMemoryEntryRepository(ctx, (callback) =>
             this.runTransaction(callback)
         )
@@ -288,7 +288,7 @@ export class LivingMemoryRepository
         return this.userProfiles.listPresetSpeakers(presetId, speakerKeys)
     }
 
-    registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {
+    registerSpeakers(presetId: string, speakers: SpeakerAccount[]) {
         return this.userProfiles.registerSpeakers(presetId, speakers)
     }
 

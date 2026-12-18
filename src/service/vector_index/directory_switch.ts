@@ -12,13 +12,6 @@ const isTransientRenameError = (error: unknown) =>
         error.code === 'EACCES' ||
         error.code === 'EBUSY')
 
-interface VectorIndexDirectorySwitchOptions {
-    renameDirectory?: (source: string, destination: string) => Promise<void>
-    removeDirectory?: (directory: string) => Promise<void>
-    waitBeforeRetry?: (milliseconds: number) => Promise<void>
-    reportWarning?: (warning: Error) => void
-}
-
 export interface VectorIndexDirectoryActivation {
     activeDirectory: string
     rebuildDirectory: string
@@ -27,24 +20,7 @@ export interface VectorIndexDirectoryActivation {
 }
 
 export class VectorIndexDirectorySwitch {
-    private readonly renameDirectory: (
-        source: string,
-        destination: string
-    ) => Promise<void>
-
-    private readonly removeDirectory: (directory: string) => Promise<void>
-    private readonly waitBeforeRetry: (milliseconds: number) => Promise<void>
-    private readonly reportWarning: (warning: Error) => void
-
-    constructor(options: VectorIndexDirectorySwitchOptions = {}) {
-        this.renameDirectory = options.renameDirectory ?? rename
-        this.removeDirectory =
-            options.removeDirectory ??
-            ((directory) => rm(directory, { recursive: true, force: true }))
-        this.waitBeforeRetry = options.waitBeforeRetry ?? delay
-        this.reportWarning =
-            options.reportWarning ?? ((warning) => process.emitWarning(warning))
-    }
+    constructor(private readonly reportWarning: (warning: Error) => void) {}
 
     async activate(
         activeDirectory: string,
@@ -122,10 +98,7 @@ export class VectorIndexDirectorySwitch {
     }
 
     cleanup(directory: string, operation: string) {
-        if (!existsSync(directory)) {
-            return Promise.resolve()
-        }
-        return this.removeDirectory(directory).catch((error) => {
+        return rm(directory, { recursive: true, force: true }).catch((error) => {
             this.reportWarning(
                 new Error(
                     `vector index cleanup failed: operation=${operation} ` +
@@ -139,7 +112,7 @@ export class VectorIndexDirectorySwitch {
     private async move(source: string, destination: string) {
         for (let attempt = 0; ; attempt += 1) {
             try {
-                await this.renameDirectory(source, destination)
+                await rename(source, destination)
                 return
             } catch (error) {
                 const retryDelay = RENAME_RETRY_DELAYS[attempt]
@@ -149,7 +122,7 @@ export class VectorIndexDirectorySwitch {
                 ) {
                     throw error
                 }
-                await this.waitBeforeRetry(retryDelay)
+                await delay(retryDelay)
             }
         }
     }

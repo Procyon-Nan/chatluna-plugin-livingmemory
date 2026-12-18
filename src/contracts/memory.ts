@@ -170,12 +170,9 @@ export interface PresetSpeakerRecord {
   updatedAt: Date
 }
 
-export interface MemorySpeaker {
+export interface MemorySpeaker extends SpeakerAccount {
   speakerKey: string
   speakerLabel: string
-  speakerId: string
-  platform: string
-  nickname?: string
 }
 
 /**
