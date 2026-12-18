@@ -36,7 +36,11 @@
 livingmemory/
 ├── AGENTS.md                   # 本项目协作规范、代码结构与文档索引
 ├── CHANGELOG.md                # 变更记录
-├── README.md                   # 插件说明、构建方法、配套服务和配置
+├── README.md                   # 功能介绍、首次使用、管理操作和命令
+├── doc/
+│   ├── configuration.md        # 对话规则与插件配置参考
+│   ├── workflows.md            # 记忆工作流程与会话轨迹
+│   └── maintenance.md          # 构建、部署、数据迁移与恢复
 ├── package.json                # 插件包信息、导出入口、依赖与测试脚本
 ├── tsconfig.json               # 插件自身的服务端 TypeScript 配置
 ├── tsconfig.client.json        # 客户端 TypeScript 配置，继承本插件配置
@@ -118,7 +122,10 @@ livingmemory/
 
 | 文档 | 内容 |
 | --- | --- |
-| [README.md](README.md) | 插件简介、构建方法、配套服务、配置项表、命令与管理页入口 |
+| [README.md](README.md) | 功能介绍、首次使用、管理操作和命令 |
+| [配置参考](doc/configuration.md) | 对话规则、插件配置键和默认值 |
+| [工作流程与轨迹](doc/workflows.md) | 召回、注入、提取、整理和画像更新 |
+| [部署与数据维护](doc/maintenance.md) | 构建与服务依赖、升级回退、身份迁移和数据恢复 |
 | [.agent/note/README.zh.md](.agent/note/README.zh.md) | Agent Note 工作流、目录约定、状态转换和归档规则 |
 
 Agent Note 只保留工作流入口，具体记录通过生命周期、类别目录及文内交叉链接查找，不逐篇追加到本索引。
