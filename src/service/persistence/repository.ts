@@ -53,14 +53,14 @@ export class LivingMemoryRepository
     private readonly presetPersonas: LivingMemoryPresetPersonaRepository
     private readonly transactions = new SerialTaskQueue()
 
-    constructor(private readonly ctx: Context, model: string) {
+    constructor(private readonly ctx: Context) {
         this.entries = new LivingMemoryEntryRepository(ctx, (callback) =>
             this.runTransaction(callback)
         )
         this.snapshots = new LivingMemorySnapshotRepository(ctx)
         this.userProfiles = new LivingMemoryUserProfileRepository(
             ctx,
-            (callback) => this.runTransaction(callback), model
+            (callback) => this.runTransaction(callback)
         )
         this.presetPersonas = new LivingMemoryPresetPersonaRepository(ctx)
     }

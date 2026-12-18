@@ -53,6 +53,7 @@ function validateImport(data: LivingMemoryPresetExport) {
     const dated = (row: { createdAt: string; updatedAt: string }) =>
         typeof row.createdAt === 'string' && Number.isFinite(Date.parse(row.createdAt)) &&
         typeof row.updatedAt === 'string' && Number.isFinite(Date.parse(row.updatedAt))
+    const entryIds = new Set<string>()
     for (const row of data.entries) {
         if (!row || !validId(row.id) || !dated(row) || !memoryEntryTypes.includes(row.type) ||
             !memoryEntryStatuses.includes(row.status) || typeof row.content !== 'string' ||
@@ -62,6 +63,8 @@ function validateImport(data: LivingMemoryPresetExport) {
             (data.version >= 3 && !('speakerKeys' in row && strings(row.speakerKeys)))) {
             throw new Error('导入文件包含格式错误的记忆条目。')
         }
+        if (entryIds.has(row.id)) throw new Error('导入文件存在重复的记忆 ID：' + row.id)
+        entryIds.add(row.id)
     }
     for (const row of data.userProfiles) {
         if (!row || !validId(row.id) || !validId(row.speakerKey) || !validId(row.speakerLabel) || !dated(row) ||
@@ -96,11 +99,12 @@ export async function importPresetData(
     }
     await transact(async (database) => {
         await runPresetImportBatches('user profiles', rows.userProfileRows, async batch => {
-            const existing = await database.get('living_memory_user_profile', { id: { $in: batch.map(row => row.id) } })
+            const targets = new Map(batch.map(row => [row.id, plan.imports.get(row.speakerKey)!]))
+            const existing = await database.get('living_memory_user_profile',
+                { id: { $in: [...targets.keys()] } }, ['id', 'presetId', 'speakerKey'])
             for (const profile of existing) {
                 if (profile.presetId !== targetPresetId) throw new Error('导入 ID 已属于其他预设：' + profile.id)
-                const source = batch.find(row => row.id === profile.id)!
-                const keys = plan.imports.get(source.speakerKey)!
+                const keys = targets.get(profile.id)!
                 if (!plan.replacements.get(profile.speakerKey)?.some(key => keys.includes(key))) {
                     throw new Error('画像 ID 已属于其他用户：' + profile.id)
                 }
@@ -214,7 +218,7 @@ function buildPresetImportRows(
         presetId: targetPresetId,
         speakerKey: resolveKey(profile.speakerKey),
         speakerLabel: profile.speakerLabel,
-        content: profile.content,
+        content: profile.content.trim(),
         createdAt: new Date(profile.createdAt),
         updatedAt: new Date(profile.updatedAt)
     }))

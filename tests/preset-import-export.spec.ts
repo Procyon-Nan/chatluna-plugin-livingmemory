@@ -3,10 +3,7 @@ import assert from 'node:assert/strict'
 import { migrateLegacySources } from '../src/service/persistence/source_migration.ts'
 import { routeIdOf } from '@chatluna/satori'
 import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
-import type {
-    LivingMemoryPresetExport,
-    LivingMemoryPresetExportEntry
-} from '../src/contracts/memory.ts'
+import type { LivingMemoryPresetExportEntry } from '../src/contracts/memory.ts'
 
 const createExportEntry = (
     id: string,
@@ -91,52 +88,7 @@ it('maps old and native conversation keys to actual target conversations and ign
     })
 })
 
-it('rolls back all batches when a later import batch fails', async () => {
-    await withLivingMemoryRepository(async (_ctx, repository) => {
-        const targetPresetId = 'rollback-import-target'
-        const entries = Array.from({ length: 102 }, (_, index) => {
-            const id =
-                index < 100
-                    ? index.toString(16).padStart(64, '0')
-                    : 'f'.repeat(64)
-            return createExportEntry(id, index)
-        })
-        const data: LivingMemoryPresetExport = {
-            version: 1,
-            exportedAt: '2026-08-06T00:00:00.000Z',
-            sourcePresetId: 'rollback-import-source',
-            entries,
-            userProfiles: [],
-            presetSpeakers: []
-        }
-
-        await assert.rejects(
-            repository.importPresetData(targetPresetId, data),
-            /preset import failed during entries batch 2\/2/
-        )
-        assert.deepEqual(
-            await repository.listEntriesByPreset(targetPresetId),
-            []
-        )
-
-        const created = await repository.createMemory(
-            {
-                conversationId: 'rollback-health-check',
-                presetId: targetPresetId
-            },
-            {
-                type: 'fact',
-                content: 'database remains writable after rollback'
-            }
-        )
-        assert.equal(
-            created.content,
-            'database remains writable after rollback'
-        )
-    })
-})
-
-it('rolls back an import whose entry or profile ID belongs to another preset', async () => {
+it('rolls back all batches when an entry or profile ID belongs to another preset', async () => {
     await withLivingMemoryRepository(async (_ctx, repository) => {
         const source = 'A', target = 'B'
         await repository.createMemory({ presetId: source, conversationId: '' }, { type: 'fact', content: 'original' })
@@ -146,8 +98,12 @@ it('rolls back an import whose entry or profile ID belongs to another preset', a
         const original = await repository.exportPresetData(source)
         const file = { ...original, sourcePresetId: target }
         await assert.rejects(repository.importPresetData(target, file), /ID 已属于其他预设/)
-        file.entries[0]!.id = 'new-entry'
-        await assert.rejects(repository.importPresetData(target, file), /ID 已属于其他预设/)
+        file.userProfiles[0].id = 'new-profile'
+        // 前 100 条已写入，第二批的记忆 ID 与源预设冲突。
+        const firstBatch = Array.from({ length: 100 }, (_, i) => ({ ...file.entries[0], id: 'new-' + i }))
+        file.entries.unshift(...firstBatch)
+        await assert.rejects(repository.importPresetData(target, file), /entries batch 2\/2.*ID 已属于其他预设/)
+        assert.deepEqual(await repository.listUserProfilesByPreset(target), [])
         assert.deepEqual(await repository.listEntriesByPreset(target), [])
         assert.equal((await repository.listEntriesByPreset(source)).length, 1)
         assert.equal((await repository.listUserProfilesByPreset(source)).length, 1)

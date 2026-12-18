@@ -39,8 +39,7 @@ function indexAccounts(people: PresetSpeakerRecord[]) {
 export class LivingMemoryUserProfileRepository implements UserProfileRepository {
     constructor(
         private readonly ctx: Context,
-        private readonly transact: LivingMemoryTransact,
-        private readonly model: string
+        private readonly transact: LivingMemoryTransact
     ) {}
 
     /** 驱动就绪后才有 `database` 服务；仓储实例只在驱动加载后创建。 */
@@ -65,9 +64,11 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
     bindings: IdentityService | undefined
 
     async plan(presetId: string, incoming?: Roster) {
-        const people = await this.listPresetSpeakers(presetId)
-        const profiles = await this.listUserProfilesByPreset(presetId)
-        return planIdentities(this.ctx, this.model, { people, profiles }, this.bindings, incoming)
+        const [people, profiles] = await Promise.all([
+            this.listPresetSpeakers(presetId),
+            this.listUserProfilesByPreset(presetId)
+        ])
+        return planIdentities({ people, profiles }, this.bindings, incoming)
     }
 
     sync(presetId: string) {

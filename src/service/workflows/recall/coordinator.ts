@@ -89,9 +89,8 @@ export class LivingMemoryRecallCoordinator {
         const done = this.tasks.run(scope.presetId, async presetSignal => {
             const signal = AbortSignal.any([controller.signal, presetSignal])
             try {
-                const input = await this.renderHistory(chatHistory, scope.presetId)
                 await this.snapshotUpdates.run(snapshotKey(snapshotScope), () =>
-                    this.run(settings, recallScope, snapshotScope, input, signal, trace)
+                    this.run(settings, recallScope, snapshotScope, chatHistory, signal, trace)
                 )
             } catch (error) {
                 delete window.anchor
@@ -137,13 +136,15 @@ export class LivingMemoryRecallCoordinator {
         settings: RecallSettings,
         scope: MemoryScope,
         snapshotScope: SnapshotScope,
-        input: string,
+        chatHistory: LivingMemoryTranscriptMessage[],
         signal: AbortSignal,
         trace: ModelTrace
     ) {
         signal.throwIfAborted()
-        const snapshot =
-            await this.repository.getLatestSnapshotByScope(snapshotScope)
+        const [input, snapshot] = await Promise.all([
+            this.renderHistory(chatHistory, scope.presetId),
+            this.repository.getLatestSnapshotByScope(snapshotScope)
+        ])
         const snapshotText = renderSnapshotText(snapshot?.items ?? [])
         const snapshotLines =
             snapshotText === '' ? [] : snapshotText.split(/\r?\n/)

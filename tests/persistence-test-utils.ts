@@ -17,7 +17,7 @@ export const withLivingMemoryRepository = async <T>(
   await ctx.plugin(Database)
   await ctx.plugin(SQLiteDriver, { path: ':memory:' })
   await ctx.plugin(conversationsDatabase)
-  const repository = new LivingMemoryRepository(ctx, '无')
+  const repository = new LivingMemoryRepository(ctx)
   repository.defineTables()
   await ctx.database.prepared()
 

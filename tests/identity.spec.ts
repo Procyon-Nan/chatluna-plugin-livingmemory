@@ -29,6 +29,7 @@ it('syncs ChatLuna links, splits, imports and re-links without duplicating memor
         const keys = async (id: string) => (await repo.getEntryById(id))!.speakerKeys
         const people = () => repo.listPresetSpeakers(presetId)
         const profiles = () => repo.listUserProfilesByPreset(presetId)
+        const beforeBinding = await repo.exportPresetData(presetId)
         await service.linkAccount(b, a)
         const hook = registerIdentity(ctx, repo, { runPresetMutation: (_, task) => task() })
         await hook
@@ -43,6 +44,8 @@ it('syncs ChatLuna links, splits, imports and re-links without duplicating memor
         assert.match(merged.content, /主账号的画像/)
         assert.match(merged.content, /小号的画像/)
         assert.match(merged.content, /discord\/456/)
+        await repo.importPresetData(presetId, beforeBinding)
+        assert.deepEqual(await profiles(), [merged])
         const formatter = new LivingMemoryMessageFormatter(repo.userProfiles)
         const messages = [primary, other].map((account, index) => ({
             role: 'user' as const, speakerLabel: '群名片' + index, speakerKey: account.speakerKey,

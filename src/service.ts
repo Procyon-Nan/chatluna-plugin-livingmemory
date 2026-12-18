@@ -85,7 +85,7 @@ export default class LivingmemoryService extends Service {
         super(ctx, serviceName)
         this.config = config
         defineLivingMemoryTables(ctx)
-        this.repository = new LivingMemoryRepository(ctx, config.mainModel)
+        this.repository = new LivingMemoryRepository(ctx)
         this.history = new LivingMemoryChatHistory(ctx.chat_observer)
         this.vectorIndex = new LivingMemoryVectorIndexService(ctx, config, this.repository)
         this.mutations = new LivingMemoryMutationService(
