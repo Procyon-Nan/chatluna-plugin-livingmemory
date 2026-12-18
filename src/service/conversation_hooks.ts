@@ -119,8 +119,8 @@ export class LivingMemoryConversationHooks {
         }))
         this.disposables.push(this.ctx.on('send', (session) => {
             const sent = session.chatSent
-            const reply = sent?.reply
-            if (!reply || !sent?.own || !sent.messageIds.length) return
+            if (!sent?.own || !sent.reply?.main || !sent.messageIds.length) return
+            const { reply } = sent
             const state = this.conversations.get(reply.conversationKey)
             if (state?.scope.sessionId !== reply.sessionId || state.scope.presetId !== reply.presetId) return
             // 同一次发送的多个平台 ID 共用正文；渲染器主动拆段则分别产生 send。

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { resolveChatlunaDataDir } from '@chatluna/utils'
+import { resolveDataPath } from '@chatluna/utils'
 import { resolve } from 'node:path'
 import type { Context } from 'cordis'
 import type {
@@ -90,7 +90,7 @@ export class LivingMemoryVectorIndexService
                 this.ctx.logger.warn(`索引目录维护提示，${warning}`)
         })
 
-        const indexDirectory = resolve(resolveChatlunaDataDir(process.cwd()), 'living-memory')
+        const indexDirectory = resolveDataPath(ctx, undefined, 'living-memory')
         this.databaseDirectory = resolve(
             indexDirectory,
             'vector-index.pglite'

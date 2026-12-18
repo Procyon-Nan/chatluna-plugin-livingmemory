@@ -1,7 +1,7 @@
 import { PostExtractionTrace } from '../src/service/workflows/dream/post_extraction_trace.ts'
 import assert from 'node:assert/strict'
 import { getEventListeners } from 'node:events'
-import { estimateMessageTokens } from '@chatluna/utils'
+import { estimateChatTokens } from '@chatluna/ai-degradations'
 import type { Context } from 'cordis'
 import type { ChatOptions as ChatRequest } from '@chatluna/ai-runtime/ops'
 import { Schema } from '@chatluna/schema'
@@ -386,7 +386,7 @@ it('compresses only older batches and retains complete current input', async () 
     history.recordUsage({ inputTokens: 200_000 })
 
     const signal = new AbortController().signal
-    const messages = await history.prepareMessages(1_000_000, signal)
+    const messages = await history.prepareMessages(1_000_000, [], signal)
     assert.equal(getEventListeners(signal, 'abort').length, 0)
     assert.equal(messages[0]!.role, 'user')
     assert.match(
@@ -426,12 +426,12 @@ it('uses only reported input for the threshold, without local estimates', async 
     )
     history.startBatch('旧'.repeat(310_000))
     history.startBatch('当前完整字段')
-    assert.equal((await history.prepareMessages(990_000)).length, 2)
+    assert.equal((await history.prepareMessages(990_000, [])).length, 2)
     history.recordUsage({ inputTokens: 199_999 })
-    assert.equal((await history.prepareMessages(990_000)).length, 2)
+    assert.equal((await history.prepareMessages(990_000, [])).length, 2)
     assert.equal(calls, 0)
     history.recordUsage({ inputTokens: 200_000 })
-    const compressed = await history.prepareMessages(990_000)
+    const compressed = await history.prepareMessages(990_000, [])
     assert.match(
         String((compressed[0]!.content[0] as { text: string }).text),
         /dream_history_summary/u
@@ -459,18 +459,18 @@ it('leaves old history intact after a failed compression', async () => {
     history.recordUsage(undefined)
     history.recordUsage({ inputTokens: Number.NaN })
     await assert.rejects(
-        history.prepareMessages(990_000),
+        history.prepareMessages(990_000, []),
         /summary failed/u
     )
     fail = false
-    const messages = await history.prepareMessages(990_000)
+    const messages = await history.prepareMessages(990_000, [])
     assert.equal(
         String((messages[1]!.content[0] as { text: string }).text),
         '当前完整字段'
     )
 })
 
-it('rejects oversized input instead of letting the host drop current batch messages', async () => {
+it('includes system, messages and tool schemas in the Dream input budget', async () => {
     const history = new DreamSessionHistory(
         { chatluna: { chat: async () => textFold('unused') } } as unknown as Context,
         'test-model',
@@ -481,11 +481,11 @@ it('rejects oversized input instead of letting the host drop current batch messa
         role: 'user',
         content: [{ type: 'text', text: '继续' }]
     })
-    const budget = history.messages.reduce((size, entry) => size + estimateMessageTokens(entry),
-        estimateMessageTokens({ content: [{ type: 'text', text: 'system' }] }))
-    await history.prepareMessages(budget)
+    const tools = [{ name: 'living_memory_checked_memory', parameters: { type: 'object' } }] as const
+    const budget = estimateChatTokens({ system: 'system', messages: history.messages, tools }, 'test-model')
+    await history.prepareMessages(budget, tools)
     await assert.rejects(
-        history.prepareMessages(budget - 1),
+        history.prepareMessages(budget - 1, tools),
         /输入超过模型可用预算/u
     )
 })

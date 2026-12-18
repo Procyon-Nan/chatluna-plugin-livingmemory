@@ -3,8 +3,9 @@ import { ModelTrace } from '../src/service/workflows/trace_memory.ts'
 import type { PluginRun, PluginRunCall, PluginRunResult } from '@chatluna/conversations'
 import type { Context } from 'cordis'
 import type { ChatOptions as ChatInvocation, ChatResult } from '@chatluna/ai-runtime/ops'
-import type { ChatBlock, ChatSpecMessage, ChatToolCallBlock } from '@chatluna/message'
-import { deepFreeze } from '@chatluna/utils/kit'
+import type { ChatSpecMessage } from '@chatluna/ai'
+import type { ChatBlock, ChatToolCallBlock } from '@chatluna/message'
+import { deepFreeze } from '@chatluna/utils'
 import type {
     LivingMemorySearchInput,
     LivingMemorySearchResult,

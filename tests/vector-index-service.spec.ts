@@ -147,6 +147,7 @@ const createService = (options: {
         options.onDocuments
     )
     const ctx = {
+        get: (name: string) => name === 'chatluna' ? ctx.chatluna : undefined,
         logger: options.logger ?? createLogger().logger,
         emit: options.emit ?? (() => {}),
         chatluna: {

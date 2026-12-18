@@ -173,8 +173,13 @@ function createHarness(config: {
         },
         send: (ids: number[], turn = 1, originPreset = presetId, routeId = 'route') => emit('send', {
             routeId,
-            chatSent: { own: true, reply: { conversationKey: framework.conversationKey, sessionId, presetId: originPreset, turn },
+            chatSent: { own: true, reply: { conversationKey: framework.conversationKey, sessionId, presetId: originPreset, turn, main: true },
                 messageIds: ids.map(id => 'm-' + id) }
+        }),
+        progress: (id: number) => emit('send', {
+            routeId: 'route',
+            chatSent: { own: true, reply: { conversationKey: framework.conversationKey, sessionId, presetId, turn: 1 },
+                messageIds: ['m-' + id] }
         }),
         observed: async (id: number, text: string, overrides: Parameters<typeof historyMessage>[2] = {}) => {
             const message = historyMessage(id, text, overrides)
@@ -620,6 +625,20 @@ describe('LivingMemoryConversationHooks', () => {
         assert.deepEqual(h.recalls, [])
     })
 
+    it('ignores progress reports even when delivered before a main reply', async () => {
+        const h = createHarness()
+        await h.observed(1, 'question')
+        const agent = h.agent()
+        await h.begin(agent, 1)
+        await h.progress(2)
+        await h.observed(2, 'searching', { self: true })
+        await h.send([3])
+        await h.observed(3, 'answer', { self: true })
+        await h.turn(agent)
+        assert.deepEqual(h.recalls[0].history.map(m => m.contentLines), [['question'], ['answer']])
+        assert.deepEqual(h.extractions.map(call => call.eligible), [2])
+    })
+
     it('checks overheard extraction once at delivery for a split bot reply', async () => {
         const h = createHarness({ overheard: true })
         await h.observed(1, 'question')
@@ -684,6 +703,18 @@ describe('LivingMemoryConversationHooks', () => {
         await harness.observed(10, 'question')
         const agent = harness.agent()
         await harness.begin(agent, 10)
+        await harness.turn(agent)
+        assert.equal(harness.extractions.length, 0)
+        assert.equal(harness.recalls.length, 0)
+    })
+
+    it('does not trigger recall or normal extraction for a progress-only turn', async () => {
+        const harness = createHarness()
+        await harness.observed(10, 'question')
+        const agent = harness.agent()
+        await harness.begin(agent, 10)
+        await harness.progress(11)
+        await harness.observed(11, 'searching', { self: true })
         await harness.turn(agent)
         assert.equal(harness.extractions.length, 0)
         assert.equal(harness.recalls.length, 0)

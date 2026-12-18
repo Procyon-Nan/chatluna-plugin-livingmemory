@@ -63,8 +63,7 @@ export async function runDreamSession(input: DreamSessionRunInput) {
         stage: 'dream',
         trace: state.trace,
         history,
-        prepareMessages: () => history.prepareMessages(maxTokenLimit, signal),
-        onModelCall: fold => history.recordUsage(fold.usage),
+        maxTokenLimit,
         ...(signal === undefined ? {} : { signal })
     })
 

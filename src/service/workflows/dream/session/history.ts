@@ -1,8 +1,8 @@
 import { addAbortListener } from 'node:events'
-import type { ChatSpecMessage } from '@chatluna/ai'
+import type { ChatSpecMessage, ToolSpec } from '@chatluna/ai'
+import { estimateChatTokens } from '@chatluna/ai-degradations'
 import type {} from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
-import { estimateMessageTokens } from '@chatluna/utils'
 import { buildDreamHistorySummaryPrompts } from '../../../prompts/dream.ts'
 import { formatXmlBlock } from '../../../prompts/prompt_format.ts'
 import { textBlocks, type LivingMemoryChatHistory } from '../../tool_call.ts'
@@ -18,18 +18,14 @@ export const dreamCompressionThreshold = 200_000
  */
 export class DreamSessionHistory implements LivingMemoryChatHistory {
     messages: ChatSpecMessage[] = []
-    private readonly systemTokens: number
     private batchStart = 0
     private inputTokens: number | undefined
 
     constructor(
         private readonly ctx: Context,
         private readonly model: string,
-        systemPrompt: string
-    ) {
-        // 系统词通过 chat.system 单独发送，计入预算一次。
-        this.systemTokens = estimateMessageTokens({ content: textBlocks(systemPrompt) })
-    }
+        private readonly system: string
+    ) {}
 
     /** 记录上一轮模型上报的输入量；缺失或无效时保留上一次有效值。 */
     recordUsage(usage: { inputTokens?: number } | undefined) {
@@ -55,6 +51,7 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
      */
     async prepareMessages(
         maxTokenLimit: number,
+        tools: readonly ToolSpec[],
         signal?: AbortSignal
     ): Promise<readonly ChatSpecMessage[]> {
         signal?.throwIfAborted()
@@ -65,10 +62,7 @@ export class DreamSessionHistory implements LivingMemoryChatHistory {
             await this.summarizeEarlierBatches(signal)
         }
         signal?.throwIfAborted()
-        const tokens = this.messages.reduce(
-            (total, message) => total + estimateMessageTokens(message),
-            this.systemTokens
-        )
+        const tokens = estimateChatTokens({ system: this.system, messages: this.messages, tools }, this.model)
         if (tokens > maxTokenLimit) {
             throw new Error(`Dream 输入超过模型可用预算：${tokens} tokens。`)
         }

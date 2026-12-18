@@ -55,6 +55,7 @@
     "peerDependencies": {
         "@chatluna/agent": "*",
         "@chatluna/ai": "*",
+        "@chatluna/ai-degradations": "*",
         "@chatluna/ai-runtime": "*",
         "@chatluna/chat": "*",
         "@chatluna/chat-observer": "*",

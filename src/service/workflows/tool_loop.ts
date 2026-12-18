@@ -1,10 +1,11 @@
 import type { ModelTrace } from './trace_memory.ts'
-import { ModelError, type ChatSpecMessage } from '@chatluna/ai'
+import { ModelError, type ChatSpecMessage, type ToolSpec } from '@chatluna/ai'
 import type { ChatResult } from '@chatluna/ai-runtime/ops'
 import type { Context } from 'cordis'
 import type { ChatToolCallBlock, JsonSchemaNode } from '@chatluna/message'
 import { schemasteryToJsonSchemaNode } from '@chatluna/schema'
 import { toError } from '../shared/utils.ts'
+import type { DreamSessionHistory } from './dream/session/history.ts'
 import {
     runLivingMemoryToolCall,
     textBlocks,
@@ -22,10 +23,9 @@ export type LivingMemoryToolLoopOptions = {
     | {
         stage: 'dream'
         trace: ModelTrace | undefined
-        history: LivingMemoryChatHistory
+        history: DreamSessionHistory
+        maxTokenLimit: number
         signal?: AbortSignal
-        prepareMessages(): Promise<readonly ChatSpecMessage[]>
-        onModelCall(result: ChatResult): void
     }
 )
 
@@ -39,7 +39,7 @@ const multipleToolCallsMessage =
 export class LivingMemoryToolLoop {
     private callNumber = 0
     private readonly history: LivingMemoryChatHistory
-    private readonly specs: { name: string; description: string; parameters: JsonSchemaNode }[]
+    private readonly specs: ToolSpec[]
     private readonly toolsByName: Map<string, LivingMemoryLoopTool>
 
     constructor(private readonly options: LivingMemoryToolLoopOptions) {
@@ -74,12 +74,15 @@ export class LivingMemoryToolLoop {
 
     /** 执行一次模型调用，返回本轮成功执行的工具名；协议纠正也占一轮。 */
     async runRound(step: number): Promise<string[]> {
-        const { signal } = this.options
+        const { options } = this
+        const { signal } = options
         signal?.throwIfAborted()
-        const messages = this.options.stage === 'dream' ? await this.options.prepareMessages() : this.history.messages
+        const messages = options.stage === 'dream'
+            ? await options.history.prepareMessages(options.maxTokenLimit, this.specs, signal)
+            : this.history.messages
         const fold = await this.callModel(messages)
         signal?.throwIfAborted()
-        if (this.options.stage === 'dream') this.options.onModelCall(fold)
+        if (options.stage === 'dream') options.history.recordUsage(fold.usage)
 
         if (fold.toolCalls.length === 0) {
             this.history.messages.push({
@@ -88,8 +91,8 @@ export class LivingMemoryToolLoop {
             })
             return []
         }
-        if (this.options.stage === 'recall' && fold.toolCalls.length > 1) {
-            const trace = this.options.trace.run
+        if (options.stage === 'recall' && fold.toolCalls.length > 1) {
+            const trace = options.trace.run
             for (const [index, call] of fold.toolCalls.entries()) {
                 const id = `${step}:${index}`
                 void trace.call({ id, name: call.toolName, input: call.input })
