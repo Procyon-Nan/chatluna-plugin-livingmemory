@@ -1,5 +1,10 @@
 import type { MemoryIdSource } from '../src/service/memory/model_ids.ts'
 import assert from 'node:assert/strict'
+import { Context } from 'cordis'
+import { CharacterService } from '@chatluna/character'
+import ToolService from '@chatluna/tool'
+import type { LivingMemoryMemoryProviders } from '../src/service/app/memory_providers.ts'
+import { registerLivingMemoryTools } from '../src/service/memory/tools/index.ts'
 import { Schema, schemasteryToJsonSchemaNode } from '@chatluna/schema'
 import type {
     LivingMemoryArchiveProvider,
@@ -53,6 +58,29 @@ const record = (id: string, type = 'fact'): MemoryEntryRecord =>
         createdAt: new Date('2026-07-01T00:00:00.000Z'),
         updatedAt: new Date('2026-07-01T00:00:00.000Z')
     }) as MemoryEntryRecord
+
+it('keeps enabled tools available across character reloads and removes only its own allowances', async t => {
+    const ctx = new Context()
+    t.after(() => ctx.fiber.dispose())
+    await ctx.plugin(ToolService)
+    const enabled = ['living_memory_search', 'living_memory_delete_memory']
+    const memory = await ctx.inject(['tools'], sub => registerLivingMemoryTools(sub, {} as LivingMemoryMemoryProviders, {
+        enabled, createToolMaxMemories: 10, resolveRoute: () => ({ isolated: false })
+    }))
+    const registered = () => ctx.tools.list().map(tool => tool.name)
+    assert.deepEqual(registered(), enabled)
+    const mount = () => ctx.plugin(sub => { new CharacterService(sub) })
+    const character = await mount()
+    assert.deepEqual(ctx.character.allowedTools(), enabled)
+    await character.dispose()
+    assert.deepEqual(registered(), enabled)
+    await mount()
+    ctx.character.allowTool('living_memory_search')
+    assert.deepEqual(ctx.character.allowedTools(), enabled)
+    await memory.dispose()
+    assert.deepEqual(registered(), [])
+    assert.deepEqual(ctx.character.allowedTools(), ['living_memory_search'])
+})
 
 it('reads the preset from the agent options', () => {
     assert.deepEqual(resolveToolMemoryPresetId('default'), {

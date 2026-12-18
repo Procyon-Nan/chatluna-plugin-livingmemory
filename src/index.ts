@@ -99,7 +99,7 @@ export const Config: Schema<Config> = Schema.intersect([
         )
             .role('checkbox')
             .label('启用的记忆工具')
-            .description('选择向 ChatLuna 注册的记忆工具。')
+            .description('勾选的工具也可由委派模式下的角色直接调用。')
             .default(DEFAULT_CONFIG.enabledMemoryTools),
         memoryCreateToolMaxMemories: Schema.number()
             .label('单次创建条数上限')

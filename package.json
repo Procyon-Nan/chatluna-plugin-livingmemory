@@ -72,6 +72,7 @@
         "cordis": "^4.0.0-rc.12"
     },
     "devDependencies": {
+        "@chatluna/character": "*",
         "@chatluna/permission": "*",
         "@chatluna/platform-ui": "*",
         "@chatluna/runtime-ui": "*",

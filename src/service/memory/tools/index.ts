@@ -1,4 +1,5 @@
 import type { Context } from 'cordis'
+import type {} from '@chatluna/character'
 import type { ToolDefinition } from '@chatluna/tool'
 import type { LivingMemoryMemoryProviders } from '../../app/memory_providers.ts'
 import {
@@ -11,20 +12,6 @@ import {
 } from './memory_tools.ts'
 import type { ToolRouteResolver } from './tool_runtime.ts'
 import { createSearchMemoryTool } from './search_memory_tool.ts'
-import { memoryCreateTool, memoryDeleteTool, memoryGetMessagesTool, memoryMergeTool, memorySearchTool, memorySplitTool, memoryUpdateTool } from '../../prompts/memory_tools.ts'
-
-/** 配置里可选的记忆工具清单；名称与工具定义同源。 */
-export const livingMemoryToolNames = [
-    memorySearchTool.name,
-    memoryGetMessagesTool.name,
-    memoryCreateTool(1).name,
-    memoryUpdateTool.name,
-    memoryMergeTool.name,
-    memorySplitTool.name,
-    memoryDeleteTool.name
-] as const
-
-export type LivingMemoryToolName = (typeof livingMemoryToolNames)[number]
 
 export interface LivingMemoryToolRegistration {
     enabled: readonly string[]
@@ -41,7 +28,7 @@ export const registerLivingMemoryTools = (
     providers: LivingMemoryMemoryProviders,
     options: LivingMemoryToolRegistration
 ) => {
-    const enabled = new Set(options.enabled)
+    if (!options.enabled.length) return
     const tools: ToolDefinition<any>[] = [
         createSearchMemoryTool(providers, options.resolveRoute),
         createGetMessagesTool(providers, options.resolveRoute),
@@ -51,7 +38,12 @@ export const registerLivingMemoryTools = (
         createSplitMemoryTool(providers, options.resolveRoute),
         createDeleteMemoryTool(providers, options.resolveRoute)
     ]
-    return tools
-        .filter((tool) => enabled.has(tool.name))
-        .map((tool) => ctx.tools.define(tool))
+    const enabled = tools.filter(tool => options.enabled.includes(tool.name))
+    const disposers = enabled.map(tool => ctx.tools.define(tool))
+    const names = enabled.map(tool => tool.name)
+    const character = ctx.inject(['character'], sub => sub.character.allowTool(names))
+    return () => {
+        for (const dispose of disposers) dispose()
+        return character.dispose()
+    }
 }

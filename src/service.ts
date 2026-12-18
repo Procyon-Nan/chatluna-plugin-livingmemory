@@ -214,7 +214,7 @@ export default class LivingmemoryService extends Service {
         const stopHooks = this.conversationHooks.register()
         this.registerCommands()
         this.registerWebUI()
-        const tools = registerLivingMemoryTools(this.ctx, this.providers, {
+        const stopTools = registerLivingMemoryTools(this.ctx, this.providers, {
             enabled: this.config.enabledMemoryTools,
             createToolMaxMemories: this.config.memoryCreateToolMaxMemories,
             resolveRoute: (agent, routeId) => {
@@ -228,8 +228,8 @@ export default class LivingmemoryService extends Service {
             }
         })
         return () => {
-            for (const dispose of tools) dispose()
             stopHooks()
+            return stopTools?.()
         }
     }
 
@@ -305,7 +305,7 @@ export default class LivingmemoryService extends Service {
             await this.dreamWorker.stop()
             await this.vectorIndex.stop()
             stopMaintenance()
-            disposer()
+            await disposer()
             throw error
         }
         this.maintenance.queueStartupArchivedCleanup()
@@ -313,7 +313,7 @@ export default class LivingmemoryService extends Service {
         return async () => {
             // 先停止接收新任务并取消在途运行，再释放 Worker 与索引。
             stopMaintenance()
-            disposer()
+            await disposer()
             await Promise.all([
                 this.dreamCoordinator.stop(),
                 this.recallCoordinator.stop(),

@@ -70,7 +70,7 @@ yarn build
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `enabledMemoryTools` | string[] | 检索、来源、创建三项 | 向 ChatLuna 注册的记忆工具 |
+| `enabledMemoryTools` | string[] | 检索、来源、创建三项 | 勾选的工具向 ChatLuna 注册，委派模式下的角色也可直接调用。其他工具过滤和权限规则仍然生效。 |
 | `memorySearchToolMaxResults` | number | `15` | 单次检索最多返回条数（1—60） |
 | `memorySearchMinSimilarity` | number | `0` | 最低余弦相似度；`0` 表示不限制 |
 | `memoryCreateToolMaxMemories` | number | `10` | 单次创建工具最多创建条数（1—60） |
