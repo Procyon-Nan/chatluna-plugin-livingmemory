@@ -72,6 +72,28 @@ Dream 会对照相关记忆，决定保留、更新、合并、拆分或归档�
 
 `clear` 无需确认。使用 `delete` 时，收到确认消息后需在 60 秒内回复 `ok`。归档记忆到期后会被永久清理。
 
+## 本地开发与构建
+
+使用 Node.js 24 或更高版本和 Yarn 4。如果还没有 [ChatLuna v2 模板项目](https://github.com/ChatLunaLab/boilerplate)，先克隆模板并进入项目根目录。
+
+```bash
+git clone https://github.com/ChatLunaLab/boilerplate.git my-bot
+cd my-bot
+```
+
+在模板项目根目录将插件放入 `external/livingmemory`，统一安装依赖后进入插件目录构建。
+
+```bash
+git clone https://github.com/Procyon-Nan/chatluna-plugin-livingmemory.git external/livingmemory
+yarn install
+cd external/livingmemory
+yarn build
+```
+
+`yarn build` 会构建服务端、两个 Worker 和 WebUI。首次构建完成后，在模板项目根目录运行 `yarn chatluna dev`，按终端提示打开 WebUI 并启用 LivingMemory。
+
+开发 WebUI 时，另开终端进入 `external/livingmemory`，运行 `yarn dev` 并保持运行。修改 `client/` 下的文件会自动重新构建前端。修改服务端或 Worker 后，在插件目录重新执行 `yarn build` 并重启开发实例。
+
 ## 详细文档
 
 - [配置参考](https://github.com/Procyon-Nan/chatluna-plugin-livingmemory/blob/master/doc/configuration.md) · 对话规则、模型、工具和画像设置

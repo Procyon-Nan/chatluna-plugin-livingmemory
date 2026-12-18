@@ -2,9 +2,9 @@
 
 ## 构建
 
-在已安装依赖的 ChatLuna v2 模板项目中使用 Node.js 24+ 和 Yarn 4。在插件目录执行 `yarn build`，生成服务端、两个 Worker 和 WebUI 产物。
+安装依赖、构建插件和启动开发实例的步骤见 [README 的本地开发与构建](../README.md#本地开发与构建)。
 
-开发 WebUI 时，在插件目录运行 `yarn dev` 并保持运行，另开终端在模板项目根目录运行 `yarn chatluna dev`。修改服务端或 Worker 后重新构建并重启实例。
+本地检查发布包时，在插件目录依次执行 `yarn clean`、`yarn build` 和 `npm pack --dry-run`。先清理旧产物可以避免已删除模块的类型声明和增量编译记录混入包中。
 
 ## 配套服务
 
