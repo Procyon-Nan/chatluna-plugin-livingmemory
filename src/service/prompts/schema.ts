@@ -18,14 +18,14 @@ const memoryTypeDoc = [
     `记忆类型，取以下之一（${memoryEntryTypes.join('|')}）：`,
     '- identity：用户或是你自己的稳定身份信息，如身份、角色、长期属性。',
     '- preference：用户或是你自己的长期偏好、习惯、喜恶。',
-    '- fact：已确认的客观事实，如事件、需求、状态，通常关联具体昵称与时间。',
+    '- fact：已确认的客观事实，如事件、需求、状态，通常关联具体用户与时间。',
     '- plan：尚未发生、面向未来的计划、约定或待办。',
     '- context：当前对话的背景或短期情境，参考价值随时间衰减。',
     '- other：无法归入以上类别但仍值得长期记住的信息。'
 ].join('\n')
 
 const memorySchemaNote =
-    '在记忆中描述某个用户时，必须使用输入材料中的统一人物名称。避免用“用户”、“对方”等泛化词汇或用户 ID 替代，也不要把多个不同用户混成同一个人。' +
+    '描述用户时使用聊天中的称呼。避免用“用户”、“对方”等泛化词汇或用户 ID 替代，也不要把多个不同用户混成同一个人。' +
     '相对时间（如“今天”、“明天”、“上周”）必须结合对话上下文转换为具体日期；短期状态、身体状态、临时计划等可能在之后变化的内容，必须在 content 中写明具体日期。'
 
 /** 共用的记忆字段与模型可见说明。 */
@@ -44,7 +44,7 @@ export const generatedMemorySchema = Schema.object({
         .description(`使用 1 到 ${MAX_MEMORY_KEYWORDS} 个关键词刻画记忆的核心主题。`),
     speakerLabels: Schema.array(requiredText('与记忆相关的用户。'))
         .required()
-        .description('提取时填写 speaker_labels 中的发言编号，其他操作填写关联人物的统一名称。只涉及你自身时填写空数组。'),
+        .description('填写相关用户的「平台:用户ID」，直接调用对话工具时也可使用「昵称#用户ID」。只涉及你自身时填写空数组。'),
     sentiment: requiredText('简短的情绪标注词。可使用“担心”、“亲近”、“愉快”、“疲惫”、“平静”等词；没有明显情绪时可写“平静”。'),
     importance: Schema.number().min(0).max(1).required()
         .description('记忆的重要性。使用 0 到 1 之间的数字，数字越大表示重要性越高。')

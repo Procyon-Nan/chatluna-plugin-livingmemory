@@ -28,5 +28,5 @@ export const withLivingMemoryRepository = async <T>(
   }
 }
 export function testSpeaker(speakerLabel: string, speakerId = speakerLabel, platform = 'onebot') {
-    return { speakerLabel, nickname: speakerLabel, speakerId, platform, speakerKey: createSpeakerKey(platform, speakerId) }
+    return { speakerLabel, speakerId, platform, speakerKey: createSpeakerKey(platform, speakerId) }
 }

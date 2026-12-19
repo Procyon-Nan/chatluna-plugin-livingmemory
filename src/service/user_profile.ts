@@ -2,6 +2,7 @@ import { PresetTasks } from './workflows/preset_tasks.ts'
 import { ModelError } from '@chatluna/ai'
 import type { Context } from 'cordis'
 import type {
+    TurnSpeaker,
     MemoryEntryWithSource,
     PresetPersonaResolver,
     UserProfileRecord
@@ -67,6 +68,7 @@ const compareEntriesByProfilePriority = (
 
 export class LivingMemoryUserProfileService {
     readonly tasks = new PresetTasks()
+
     constructor(
         private readonly ctx: Context,
         private readonly config: LivingMemoryUserProfileConfig,
@@ -268,11 +270,14 @@ export class LivingMemoryUserProfileService {
         return { action: 'generated', reason: decision.reason, content }
     }
 
-    async renderForSpeakers(presetId: string, speakerKeys: string[]) {
-        const profiles = await this.repository.listUserProfilesBySpeakerKeys(presetId, speakerKeys)
+    async renderForSpeakers(presetId: string, speakers: ReadonlyMap<string, TurnSpeaker>) {
+        const profiles = await this.repository.listUserProfilesBySpeakerKeys(presetId, [...speakers.keys()])
         return profiles
             .filter(profile => profile.content.trim())
-            .map(profile => `## ${profile.speakerLabel}的人物画像\n${profile.content}`)
+            .map(profile => {
+                const { name, userId } = speakers.get(profile.speakerKey)!
+                return `## ${name || profile.speakerLabel}#${userId} 的人物画像\n${profile.content}`
+            })
             .join('\n\n')
     }
 }

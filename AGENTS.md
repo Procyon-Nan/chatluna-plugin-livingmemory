@@ -63,7 +63,6 @@ livingmemory/
 │   │   │   ├── origins/        # 读取与校验记忆的消息来源
 │   │   │   └── tools/          # 记忆工具：检索、增删改合并拆分、共用回执与注册入口
 │   │   ├── persistence/        # 表定义、条目/快照/画像/人设仓储与事务；source_migration.ts 匹配迁入记忆的来源会话
-│   │   │   ├── identity.ts    # 按本地账号绑定同步名册、记忆关联与人物画像，导入共用
 │   │   │   ├── speaker_migration.ts # 首次启动迁移用户身份、备份旧关联及校验导入身份
 │   │   │   └── preset_import.ts # 校验导入文件、转换主键并在事务内恢复数据
 │   │   ├── prompts/            # 提示词骨架：结构化 schema、工具参数说明、记忆渲染

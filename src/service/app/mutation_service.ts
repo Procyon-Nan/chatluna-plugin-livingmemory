@@ -21,7 +21,7 @@ import type {
 } from '../../contracts/workflows.ts'
 import type { LivingMemoryRepository } from '../persistence/repository.ts'
 import { DEFAULT_MEMORY_IMPORTANCE } from '../memory/entry_fields.ts'
-import { normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
+import { normalizeSpeakerKeys, resolveScopeSpeakerKeys } from '../memory/speaker_identity.ts'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
 import { formatErrorDetails } from '../shared/utils.ts'
 import { LivingMemoryFactsCommittedError, withIndexWarning } from '../vector_index/errors.ts'
@@ -30,7 +30,6 @@ type MemoryFactRepository = Pick<
     LivingMemoryRepository,
     | 'appendMemories'
     | 'registerSpeakers'
-    | 'resolveScopeSpeakers'
     | 'listPresetSpeakers'
     | 'getEntryById'
     | 'getEntriesByPresetAndIds'
@@ -68,20 +67,15 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         windowSpeakers: ExtractionPayload['speakers']
     ) {
         return this.runPresetMutation(scope.presetId, async () => {
-            const people = await this.repository.registerSpeakers(scope.presetId, windowSpeakers)
-            const records = await this.repository.appendMemories(scope, sourceOriginMessages,
-                extracted.map(item => ({
-                    ...item,
-                    speakerKeys: normalizeSpeakerKeys(item.speakerKeys.map(key => people.get(key)!.speakerKey))
-                })))
+            await this.repository.registerSpeakers(scope.presetId, windowSpeakers)
+            const records = await this.repository.appendMemories(scope, sourceOriginMessages, extracted)
             const warnings = await this.syncCommittedMemoriesToIndex(
                 scope.presetId,
                 records,
                 [],
                 '提取'
             )
-            const speakers = windowSpeakers.map(speaker => people.get(speaker.speakerKey)!)
-            return { memories: records, warnings, speakers }
+            return { memories: records, warnings }
         })
     }
 
@@ -96,7 +90,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
             // 过期即失，宁可落库后进入 dirty 由对账修复，也不能丢轮次。
             this.vectorIndex.assertPresetReady(scope.presetId)
             const effectiveSpeakerKeys =
-                speakerKeys ?? await this.repository.resolveScopeSpeakers(scope)
+                speakerKeys ?? resolveScopeSpeakerKeys(scope)
             await this.requireSpeakers(scope.presetId, effectiveSpeakerKeys)
             const record = await this.repository.createMemory(
                 scope,
@@ -459,7 +453,7 @@ export class LivingMemoryMutationService implements ExtractionMemoryWriter {
         return processed
     }
 
-    runPresetMutation<T>(presetId: string, task: () => Promise<T>) {
+    private runPresetMutation<T>(presetId: string, task: () => Promise<T>) {
         return this.queue.run(presetId, async () => {
             await this.vectorIndex.waitForMaintenance()
             return task()

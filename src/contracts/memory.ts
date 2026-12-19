@@ -77,7 +77,7 @@ export interface LivingMemoryGetMessagesMemory {
 }
 
 export interface LivingMemoryTranscriptMessage {
-  identity?: SpeakerAccount
+  identity?: { platform: string; speakerId: string }
   role: 'user' | 'assistant'
   speakerKey?: string
   speakerLabel: string
@@ -131,25 +131,19 @@ export interface TurnSpeaker {
   userId: string
 }
 
-export interface SpeakerAccount {
+export interface MemorySpeaker {
   platform: string
   speakerId: string
-  nickname: string
+  speakerKey: string
+  speakerLabel: string
 }
 
-export interface PresetSpeakerRecord {
+export interface PresetSpeakerRecord extends MemorySpeaker {
   id: string
   presetId: string
-  speakerKey: string
-  speakerLabel: string
-  accounts: SpeakerAccount[]
+  speakerAliases: string[]
   createdAt: Date
   updatedAt: Date
-}
-
-export interface MemorySpeaker extends SpeakerAccount {
-  speakerKey: string
-  speakerLabel: string
 }
 
 /**
@@ -247,8 +241,7 @@ export interface LivingMemoryPresetExportSpeaker {
   speakerKey: string
   speakerLabel: string
   speakerAliases?: string[]
-  accounts?: SpeakerAccount[]
-  speakerId?: string | null
+  speakerId: string | null
   platform?: string | null
   createdAt: string
   updatedAt: string
@@ -296,12 +289,6 @@ export interface LivingMemoryPresetExportV7 extends LivingMemoryPresetExportBase
   entries: LivingMemoryPresetExportEntryV3[]
 }
 
-export interface LivingMemoryPresetExportV8 extends LivingMemoryPresetExportBase {
-  version: 8
-  entries: LivingMemoryPresetExportEntryV3[]
-  presetSpeakers: (LivingMemoryPresetExportSpeaker & { accounts: SpeakerAccount[] })[]
-}
-
 export type LivingMemoryPresetExport =
   | LivingMemoryPresetExportV1
   | LivingMemoryPresetExportV2
@@ -310,7 +297,6 @@ export type LivingMemoryPresetExport =
   | LivingMemoryPresetExportV5
   | LivingMemoryPresetExportV6
   | LivingMemoryPresetExportV7
-  | LivingMemoryPresetExportV8
 
 /** 导入文件外层格式，浏览器预览和服务端导入共用。 */
 export function isPresetExportEnvelope(value: unknown): value is {
@@ -318,7 +304,7 @@ export function isPresetExportEnvelope(value: unknown): value is {
 } {
   if (!value || typeof value !== 'object') return false
   const data = value as Record<string, unknown>
-  return typeof data.version === 'number' && [1, 2, 3, 4, 5, 6, 7, 8].includes(data.version) &&
+  return typeof data.version === 'number' && [1, 2, 3, 4, 5, 6, 7].includes(data.version) &&
     typeof data.sourcePresetId === 'string' && data.sourcePresetId.trim().length > 0 &&
     Array.isArray(data.entries) && Array.isArray(data.userProfiles) && Array.isArray(data.presetSpeakers)
 }

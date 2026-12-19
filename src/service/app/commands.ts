@@ -74,11 +74,6 @@ export const livingMemoryCommands = (
                 ].join('\n')
             }
 
-            const person = resolvedFilter === 'text' ? undefined :
-                await admin.findPerson(preset, session.platform, resolvedValue)
-            const accounts = person?.accounts.map(a => a.platform + '/' + a.speakerId).join('、')
-            const target = person && `人物「${person.speakerLabel}」关联账号 ${accounts}`
-
             if (resolvedFilter === 'profile') {
                 const profileId = await admin.findUserProfileIdByUser(
                     preset,
@@ -86,7 +81,7 @@ export const livingMemoryCommands = (
                     resolvedValue
                 )
                 if (profileId == null) return '未查询到该用户画像'
-                if (!(await confirm(session, `${target}，将删除该人物的画像`))) {
+                if (!(await confirm(session, `将删除 ${session.platform} / ${resolvedValue} 的画像`))) {
                     return '操作取消'
                 }
                 await admin.deleteUserProfile(profileId)
@@ -110,8 +105,8 @@ export const livingMemoryCommands = (
             if (
                 !(await confirm(
                     session,
-                    target
-                        ? `${target}，将整条归档该人物关联的 ${memoryIds.length} 条记忆，同时影响这些记忆关联的其他人物`
+                    resolvedFilter === 'user'
+                        ? `将整条归档 ${session.platform} / ${resolvedValue} 关联的 ${memoryIds.length} 条记忆，其他关联用户也会受影响`
                         : `查询到 ${memoryIds.length} 条满足删除条件的记忆`
                 ))
             ) {

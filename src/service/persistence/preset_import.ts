@@ -1,5 +1,3 @@
-import { applyIdentities } from './identity.ts'
-import type { LivingMemoryUserProfileRepository } from './user_profiles.ts'
 import type { Context } from 'cordis'
 import type { LivingMemoryPresetExport, LivingMemoryPresetExportEntry, LivingMemoryPresetImportSummary } from '../../contracts/memory.ts'
 import type { LivingMemoryTransact } from './types.ts'
@@ -10,7 +8,7 @@ import {
     createPresetImportId,
     createPresetSpeakerId
 } from './normalizers.ts'
-import { createSpeakerKey, normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
+import { normalizeSpeakerKeys } from '../memory/speaker_identity.ts'
 import { stableIdentity } from './speaker_migration.ts'
 import { normalizeMemorySourceOrigins } from '../memory/origins/source_origins.ts'
 
@@ -74,11 +72,6 @@ function validateImport(data: LivingMemoryPresetExport) {
         if (!row || !validId(row.speakerKey) || !validId(row.speakerLabel) || !dated(row) ||
             (row.speakerId != null && typeof row.speakerId !== 'string') || (row.platform != null && typeof row.platform !== 'string') ||
             (row.speakerAliases != null && !strings(row.speakerAliases))) throw new Error('导入文件包含格式错误的发言人。')
-        if (data.version === 8 && (!Array.isArray(row.accounts) || !row.accounts.length ||
-            row.accounts.some(account => !account || !validId(account.platform) ||
-                !validId(account.speakerId) || typeof account.nickname !== 'string'))) {
-            throw new Error('导入用户身份缺失或不匹配。')
-        }
     }
 }
 
@@ -86,31 +79,26 @@ export async function importPresetData(
     ctx: Context,
     transact: LivingMemoryTransact,
     targetPresetId: string,
-    data: LivingMemoryPresetExport,
-    roster: LivingMemoryUserProfileRepository
+    data: LivingMemoryPresetExport
 ): Promise<LivingMemoryPresetImportSummary> {
     validateImport(data)
     const sources = await resolveImportedSources(ctx, data.entries.map(entry => entry.sourceConversationId))
     const rows = buildPresetImportRows(targetPresetId, data, sources)
 
-    const plan = await roster.plan(targetPresetId, { people: rows.presetSpeakerRows, profiles: rows.userProfileRows })
-    for (const entry of rows.entryRows) {
-        entry.speakerKeys = normalizeSpeakerKeys(entry.speakerKeys.flatMap(key => plan.imports.get(key)!))
-    }
     await transact(async (database) => {
         await runPresetImportBatches('user profiles', rows.userProfileRows, async batch => {
-            const targets = new Map(batch.map(row => [row.id, plan.imports.get(row.speakerKey)!]))
+            const owners = new Map(batch.map(row => [row.id, row.speakerKey]))
             const existing = await database.get('living_memory_user_profile',
-                { id: { $in: [...targets.keys()] } }, ['id', 'presetId', 'speakerKey'])
+                { id: { $in: [...owners.keys()] } }, ['id', 'presetId', 'speakerKey'])
             for (const profile of existing) {
                 if (profile.presetId !== targetPresetId) throw new Error('导入 ID 已属于其他预设：' + profile.id)
-                const keys = targets.get(profile.id)!
-                if (!plan.replacements.get(profile.speakerKey)?.some(key => keys.includes(key))) {
-                    throw new Error('画像 ID 已属于其他用户：' + profile.id)
-                }
+                if (profile.speakerKey !== owners.get(profile.id)) throw new Error('画像 ID 已属于其他用户：' + profile.id)
             }
+            await database.remove('living_memory_user_profile', {
+                presetId: targetPresetId, speakerKey: { $in: [...owners.values()] }
+            })
+            await database.upsert('living_memory_user_profile', batch)
         })
-        await applyIdentities(database, targetPresetId, plan)
         await runPresetImportBatches(
             'entries',
             rows.entryRows,
@@ -134,9 +122,17 @@ export async function importPresetData(
         )
         await runPresetImportBatches(
             'entry speakers',
-            rows.entryRows.flatMap(createActiveMemorySpeakerRows),
+            rows.entrySpeakerRows,
             async (batch) => {
                 await database.upsert('living_memory_entry_speaker', batch)
+            }
+        )
+
+        await runPresetImportBatches(
+            'preset speakers',
+            rows.presetSpeakerRows,
+            async (batch) => {
+                await database.upsert('living_memory_preset_speaker', batch)
             }
         )
     })
@@ -178,30 +174,19 @@ function buildPresetImportRows(
     }
     const keys = new Map<string, string>()
     const identities = new Set<string>()
-    const accountKeys = new Set<string>()
     const presetSpeakerRows = data.presetSpeakers.map(speaker => {
-        const legacy = data.version < 8 ? stableIdentity(speaker) : undefined
-        if (data.version < 8 && !legacy) throw new Error('导入用户身份缺失或不匹配：' + speaker.speakerKey)
-        const speakerKey = legacy?.speakerKey ?? speaker.speakerKey.trim()
-        const speakerLabel = speaker.speakerLabel.trim()
-        const accounts = legacy
-            ? [{ platform: legacy.platform, speakerId: legacy.speakerId, nickname: speakerLabel }]
-            : speaker.accounts!.map(({ platform, speakerId, nickname }) => ({
-                platform: platform.trim(), speakerId: speakerId.trim(), nickname: nickname.trim()
-            }))
+        const identity = stableIdentity(speaker)
+        if (!identity) throw new Error('导入用户身份缺失或不匹配：' + speaker.speakerKey)
+        const { speakerKey } = identity
         if (keys.has(speaker.speakerKey) || identities.has(speakerKey)) {
             throw new Error('导入名册存在重复身份：' + speaker.speakerKey)
         }
         keys.set(speaker.speakerKey, speakerKey)
         identities.add(speakerKey)
-        for (const account of accounts) {
-            const key = createSpeakerKey(account.platform, account.speakerId)
-            if (accountKeys.has(key)) throw new Error('导入名册存在重复账号：' + account.speakerId)
-            accountKeys.add(key)
-        }
         return {
-            id: createPresetSpeakerId(targetPresetId, speakerKey),
-            presetId: targetPresetId, speakerKey, speakerLabel, accounts,
+            ...identity, id: createPresetSpeakerId(targetPresetId, speakerKey),
+            presetId: targetPresetId,
+            speakerAliases: speaker.speakerAliases ?? [],
             createdAt: new Date(speaker.createdAt), updatedAt: new Date(speaker.updatedAt)
         }
     })
@@ -227,5 +212,13 @@ function buildPresetImportRows(
         new Set(userProfileRows.map(profile => profile.id)).size !== userProfileRows.length) {
         throw new Error('导入文件存在重复的用户画像。')
     }
-    return { entryRows, userProfileRows, presetSpeakerRows }
+    const entrySpeakerRows = entryRows.flatMap(
+        createActiveMemorySpeakerRows
+    )
+    return {
+        entryRows,
+        entrySpeakerRows,
+        userProfileRows,
+        presetSpeakerRows
+    }
 }

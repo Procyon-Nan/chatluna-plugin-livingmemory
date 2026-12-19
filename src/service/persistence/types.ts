@@ -14,8 +14,7 @@ export interface LivingMemoryEntrySpeakerRecord {
   memoryId: string
 }
 
-export interface PresetSpeakerTableRecord extends Omit<PresetSpeakerRecord, 'accounts'> {
-  accounts: PresetSpeakerRecord['accounts'] | null
+export interface PresetSpeakerTableRecord extends Omit<PresetSpeakerRecord, 'speakerAliases' | 'speakerId' | 'platform'> {
   speakerId: string | null
   platform: string | null
   speakerAliases: string[] | null

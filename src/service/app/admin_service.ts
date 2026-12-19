@@ -128,19 +128,14 @@ export class LivingMemoryAdminService {
             this.listPresetSpeakers(query.presetId)
         ])
         const byKey = new Map(profiles.map(profile => [profile.speakerKey, profile]))
-        return filterUserProfileList(speakers.map(({ speakerKey, speakerLabel, accounts, updatedAt }) => {
+        return filterUserProfileList(speakers.map(({ speakerKey, speakerLabel, platform, speakerId, speakerAliases, updatedAt }) => {
             const profile = byKey.get(speakerKey)
             return {
-                speakerKey, speakerLabel, accounts,
+                speakerKey, speakerLabel, platform, speakerId, speakerAliases,
                 id: profile?.id ?? null, content: profile?.content ?? '',
                 updatedAt: profile?.updatedAt ?? updatedAt
             }
         }), query)
-    }
-
-    renameSpeaker(presetId: string, speakerKey: string, name: string) {
-        return this.deps.mutations.runPresetMutation(presetId, () =>
-            this.deps.repository.userProfiles.rename(presetId, speakerKey, name))
     }
 
     listPresetSpeakers(presetId: string): Promise<PresetSpeakerRecord[]> {
@@ -222,19 +217,12 @@ export class LivingMemoryAdminService {
             .map((memory) => memory.id)
     }
 
-    async findPerson(presetId: string, platform: string, userId: string) {
-        const index = await this.deps.repository.userProfiles.byAccount(presetId)
-        return index.get(createSpeakerKey(platform, userId))
-    }
-
     async findActiveMemoryIdsByUser(
         presetId: string,
         platform: string,
         userId: string
     ) {
-        const person = await this.findPerson(presetId, platform, userId)
-        if (!person) return []
-        const { speakerKey } = person
+        const speakerKey = createSpeakerKey(platform, userId)
         return (
             await this.deps.repository.listActiveMemorySpeakerLinks(presetId, [
                 speakerKey
@@ -247,9 +235,7 @@ export class LivingMemoryAdminService {
         platform: string,
         userId: string
     ) {
-        const person = await this.findPerson(presetId, platform, userId)
-        if (!person) return undefined
-        const { speakerKey } = person
+        const speakerKey = createSpeakerKey(platform, userId)
         return (
             await this.deps.repository.listUserProfilesBySpeakerKeys(presetId, [
                 speakerKey

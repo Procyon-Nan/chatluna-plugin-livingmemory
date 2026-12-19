@@ -8,7 +8,6 @@ import {
 export interface ExtractionPromptInput {
     /** 已格式化的聊天记录。 */
     chatHistory: string
-    speakerLabels: readonly string[]
     /** 角色名标签（用于「XX：」前缀），无上下文时为占位符。 */
     assistantLabel: string
     /** preset 人设上下文，会作为 system 层角色依据提供给模型。 */
@@ -22,7 +21,7 @@ export interface ExtractionPromptInput {
 export const buildExtractionPrompts = (
     params: ExtractionPromptInput
 ): PromptMessages => {
-    const { chatHistory, speakerLabels, assistantLabel, presetPrompt } = params
+    const { chatHistory, assistantLabel, presetPrompt } = params
     const trimmedPreset = presetPrompt.trim()
     const escapedAssistantLabel = escapeXmlText(assistantLabel)
     const systemPrompt = [
@@ -44,7 +43,7 @@ export const buildExtractionPrompts = (
         '只记录你认为需要长期记住的事实、关系、偏好、计划和重要情境，避免记录流水账、无意义的日常交互。',
         '用符合你人格设定的语气和视角来表达。重点关注：',
         '1. 对话主题：你们讨论了什么。',
-        '2. 关键信息：用户提到的重要事实（时间、地点、事件、需求等），使用该人物的统一名称。',
+        '2. 关键信息：用户提到的重要事实（时间、地点、事件、需求等），应注明涉及的用户。',
         '3. 你的参与情况：仔细区分你自己的发言与用户的发言；若你参与了对话，必须在记忆内容中体现你的实际回复或作用。',
         '4. 互动情感：对话的整体氛围和你的情绪。',
         '5. 重要程度：这段对话对未来交流的参考价值。',
@@ -77,7 +76,6 @@ export const buildExtractionPrompts = (
         '</time_rules>',
         '',
         '<output_contract>',
-        '聊天中的 U1、U2 等编号只用于 speakerLabels。按发言编号关联相关用户，正文、摘要和关键词使用统一名称，禁止写入编号。当前称呼是对话里的昵称或群名片。',
         `你必须调用且只能调用 ${extractionResultTool.name} 工具进行长期记忆的记录。必须遵循工具的调用规范与格式契约。`,
         `如果你认为没有值得记录的内容，调用 ${extractionResultTool.name} 工具并提交空 memories 数组即可。`,
         '不要输出任何普通文本、Markdown 或代码块结果，不要进行解释说明。',
@@ -86,7 +84,6 @@ export const buildExtractionPrompts = (
 
     const inputPrompt = [
         '<extraction_input>',
-        ...formatXmlBlock('speaker_labels', JSON.stringify(speakerLabels)),
         ...formatXmlBlock('chat_history', chatHistory),
         '</extraction_input>'
     ].join('\n')

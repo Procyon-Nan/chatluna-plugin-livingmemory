@@ -1,13 +1,8 @@
-import { MemoryInputError } from '../memory/errors.ts'
-import { formatXmlBlock } from '../prompts/prompt_format.ts'
-import type IdentityService from '@chatluna/identity'
 import { SerialTaskQueue } from '../shared/serial_task_queue.ts'
-import { accountKey, applyIdentities, boundAccounts, planIdentities, type Roster } from './identity.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from 'cordis'
 import type {
-    SpeakerAccount,
-    TurnSpeaker,
+    MemorySpeaker,
     PresetSpeakerRecord,
     UserProfileInput,
     UserProfileRecord
@@ -26,17 +21,9 @@ const compareProfilesByCanonicalOrder = (
     right: UserProfileRecord
 ) => +left.createdAt - +right.createdAt || left.id.localeCompare(right.id)
 
-function indexAccounts(people: PresetSpeakerRecord[]) {
-    const index = new Map<string, PresetSpeakerRecord>()
-    for (const person of people) {
-        for (const account of person.accounts) {
-            index.set(accountKey(account), person)
-        }
-    }
-    return index
-}
-
 export class LivingMemoryUserProfileRepository implements UserProfileRepository {
+    readonly queue = new SerialTaskQueue()
+
     constructor(
         private readonly ctx: Context,
         private readonly transact: LivingMemoryTransact
@@ -60,129 +47,27 @@ export class LivingMemoryUserProfileRepository implements UserProfileRepository 
             )
     }
 
-    readonly queue = new SerialTaskQueue()
-    bindings: IdentityService | undefined
-
-    async plan(presetId: string, incoming?: Roster) {
-        const [people, profiles] = await Promise.all([
-            this.listPresetSpeakers(presetId),
-            this.listUserProfilesByPreset(presetId)
-        ])
-        return planIdentities({ people, profiles }, this.bindings, incoming)
-    }
-
-    sync(presetId: string) {
-        return this.queue.run(presetId, async () => {
-            const plan = await this.plan(presetId)
-            if (!plan.people.length) return
-            await this.transact(db => applyIdentities(db, presetId, plan))
-            this.invalidate(presetId)
-        })
-    }
-
-    private readonly rosters = new Map<string, Promise<Map<string, PresetSpeakerRecord>>>()
-
-    invalidate(presetId: string) {
-        this.rosters.delete(presetId)
-    }
-
-    byAccount(presetId: string) {
-        const cached = this.rosters.get(presetId)
-        if (cached) return cached
-        const loading = this.listPresetSpeakers(presetId).then(indexAccounts)
-        this.rosters.set(presetId, loading)
-        void loading.catch(() => this.invalidate(presetId))
-        return loading
-    }
-
-    async resolveTurn(presetId: string, speakers: Map<string, TurnSpeaker>) {
-        const people = await this.byAccount(presetId)
-        const keys = new Set<string>()
-        const labels: string[] = []
-        for (const [key, { name, userId }] of speakers) {
-            const person = people.get(key)
-            if (!person) continue
-            keys.add(person.speakerKey)
-            if (name !== person.speakerLabel) {
-                labels.push(JSON.stringify((name ?? '') + '#' + userId) + ' 是 ' + JSON.stringify(person.speakerLabel))
-            }
-        }
-        const users = labels.length ? formatXmlBlock('users', labels.join('\n')).join('\n') : ''
-        return { keys: [...keys], users }
-    }
-
-    rename(presetId: string, speakerKey: string, name: string) {
-        const speakerLabel = name.trim()
-        if (!speakerLabel || speakerLabel.length > 255 || /[\r\n]/.test(speakerLabel)) {
-            throw new MemoryInputError('人物名称须为 1 至 255 个字符的单行文本。')
-        }
-        return this.queue.run(presetId, async () => {
-            const query = { presetId, speakerKey }
-            await this.transact(async db => {
-                const [person] = await db.get('living_memory_preset_speaker', query)
-                if (!person) throw new MemoryInputError('该人物已不存在，请刷新名册。')
-                await db.set('living_memory_preset_speaker', query, { speakerLabel, updatedAt: new Date() })
-                await db.set('living_memory_user_profile', query, { speakerLabel })
+    async registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {
+        if (!speakers.length) return
+        await this.transact(async db => {
+            const rows = await db.get('living_memory_preset_speaker', {
+                presetId, speakerKey: { $in: speakers.map(speaker => speaker.speakerKey) }
             })
-            this.invalidate(presetId)
-        })
-    }
-
-    async registerSpeakers(presetId: string, speakers: SpeakerAccount[]) {
-        if (!speakers.length) return new Map<string, PresetSpeakerRecord>()
-        let cached = await this.byAccount(presetId)
-        // 绑定事件还在预设队列中时，避免给同组的新账号重复建档。
-        const overlaps = speakers.some(account => {
-            if (cached.has(accountKey(account))) return false
-            const members = boundAccounts(this.bindings, account)
-            return members?.some(member => cached.has(accountKey(member)))
-        })
-        if (overlaps) {
-            await this.sync(presetId)
-            cached = await this.byAccount(presetId)
-        }
-        const unchanged = speakers.every(speaker => {
-            const person = cached.get(accountKey(speaker))
-            const account = person?.accounts.find(a => a.platform === speaker.platform && a.speakerId === speaker.speakerId)
-            return account?.nickname === speaker.nickname
-        })
-        if (unchanged) return cached
-        const index = await this.transact(async database => {
-            const rows = await database.get('living_memory_preset_speaker', { presetId })
-            const current = indexAccounts(rows.map(normalizePresetSpeakerRecord))
-            const changes = new Set<PresetSpeakerRecord>()
+            const existing = new Map(rows.map(row => [row.speakerKey, row]))
+            const changes: PresetSpeakerRecord[] = []
             const now = new Date()
             for (const speaker of speakers) {
-                const { platform, speakerId, nickname } = speaker
-                const key = accountKey(speaker)
-                const previous = current.get(key)
-                if (previous) {
-                    const account = previous.accounts.find(a => a.platform === platform && a.speakerId === speakerId)!
-                    if (account.nickname === nickname) continue
-                    account.nickname = nickname
-                    previous.updatedAt = now
-                    changes.add(previous)
-                    continue
-                }
-                const speakerKey = randomUUID()
-                const account = { platform, speakerId, nickname }
-                const members = boundAccounts(this.bindings, account) ?? [account]
-                const accounts = members.map(member => accountKey(member) === key ? account : member)
-                const primary = accounts[0]
-                const first = speakers.find(a => a.platform === primary.platform && a.speakerId === primary.speakerId)
-                const person = {
-                    id: createPresetSpeakerId(presetId, speakerKey), presetId, speakerKey,
-                    speakerLabel: first?.nickname ?? nickname, accounts,
-                    createdAt: now, updatedAt: now
-                }
-                for (const member of accounts) current.set(accountKey(member), person)
-                changes.add(person)
+                const { speakerKey, speakerLabel } = speaker
+                const previous = existing.get(speakerKey)
+                if (previous?.speakerLabel === speakerLabel) continue
+                changes.push({
+                    ...speaker, id: createPresetSpeakerId(presetId, speakerKey), presetId,
+                    speakerAliases: previous ? [...new Set([...(previous.speakerAliases ?? []), previous.speakerLabel])] : [],
+                    createdAt: previous?.createdAt ?? now, updatedAt: now
+                })
             }
-            if (changes.size) await database.upsert('living_memory_preset_speaker', [...changes])
-            return current
+            if (changes.length) await db.upsert('living_memory_preset_speaker', changes)
         })
-        this.rosters.set(presetId, Promise.resolve(index))
-        return index
     }
 
     async listUserProfilesByPreset(

@@ -25,7 +25,7 @@ export interface UserProfileListQuery extends PageRequest {
     keyword?: string
 }
 
-export type UserProfileListItem = Pick<PresetSpeakerRecord, 'speakerKey' | 'speakerLabel' | 'accounts' | 'updatedAt'> & {
+export type UserProfileListItem = Pick<PresetSpeakerRecord, 'speakerKey' | 'speakerLabel' | 'platform' | 'speakerId' | 'speakerAliases' | 'updatedAt'> & {
     id: string | null
     content: string
 }

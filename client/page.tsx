@@ -612,36 +612,6 @@ function MemoryBody({ content }: { content: string }) {
     )
 }
 
-function PersonName({ presetId, profile }: { presetId: string; profile: LivingMemoryProfileView }) {
-    const t = useT()
-    const [draft, setDraft] = React.useState<string>()
-    const [saving, setSaving] = React.useState(false)
-    if (draft === undefined) {
-        return <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{profile.speakerLabel}</h1>
-            <Button size="sm" variant="ghost" onClick={() => setDraft(profile.speakerLabel)}>{t('profiles.rename')}</Button>
-        </div>
-    }
-    return (
-        <form className="flex min-w-0 items-center gap-1" onSubmit={event => {
-            event.preventDefault()
-            setSaving(true)
-            void callAction('livingmemory.renameSpeaker', { presetId, speakerKey: profile.speakerKey, name: draft.trim() })
-                .then(() => setDraft(undefined)).catch(report).finally(() => setSaving(false))
-        }}>
-            <Input autoFocus aria-label={t('profiles.name')} maxLength={255} className="min-w-0 max-w-48 flex-1" value={draft}
-                onChange={event => setDraft(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Escape') setDraft(undefined) }} />
-            <Button size="sm" type="submit" disabled={saving || !draft.trim() || draft.trim() === profile.speakerLabel}>
-                {t('common.save')}
-            </Button>
-            <Button size="sm" type="button" variant="ghost" disabled={saving} onClick={() => setDraft(undefined)}>
-                {t('common.cancel')}
-            </Button>
-        </form>
-    )
-}
-
 function ProfilesPanel({ presetId }: { presetId: string }) {
     const t = useT()
     const [page, setPage] = React.useState(1)
@@ -695,15 +665,10 @@ function ProfilesPanel({ presetId }: { presetId: string }) {
                                 <div className="flex min-w-0 flex-1 basis-72 items-center gap-3">
                                     <SpeakerAvatar speaker={profile} />
                                     <div className="min-w-0 flex-1">
-                                        <PersonName presetId={presetId} profile={profile} />
-                                        <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                                            {profile.accounts.map(account => (
-                                                <li key={JSON.stringify([account.platform, account.speakerId])} className="[overflow-wrap:anywhere]">
-                                                    {account.nickname && account.nickname !== profile.speakerLabel && account.nickname + ' · '}
-                                                    {account.platform} / {account.speakerId}
-                                                </li>
-                                            ))}
-                                        </ul>
+                                        <h1 className="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{profile.speakerLabel}</h1>
+                                        <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                                            {profile.platform} / {profile.speakerId}
+                                        </p>
                                     </div>
                                 </div>
                                 <div className="flex flex-wrap gap-2">

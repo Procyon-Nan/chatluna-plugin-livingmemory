@@ -167,7 +167,9 @@ function SpeakerPicker({ presetId, value, onChange }: {
 }) {
     const t = useTranslate('livingmemory')
     const speakers = useLive('livingmemory.speakers', { presetId })
-    const names = new Map(speakers.data?.map((speaker) => [speaker.speakerKey, speaker.speakerLabel]))
+    const names = new Map<string, string>(speakers.data?.map(speaker =>
+        [speaker.speakerKey, `${speaker.speakerLabel} · ${speaker.platform} / ${speaker.speakerId}`]
+    ))
     for (const key of value) if (!names.has(key)) names.set(key, key)
     return (
         <Field>

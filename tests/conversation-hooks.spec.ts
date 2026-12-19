@@ -1,7 +1,4 @@
-import { renderLivingMemoryTranscript } from '../src/service/transcript/transcript_renderer.ts'
 import { it } from 'node:test'
-import type { LivingMemoryUserProfileRepository } from '../src/service/persistence/user_profiles.ts'
-import { testSpeaker, withLivingMemoryRepository } from './persistence-test-utils.ts'
 import type { QueueExtractionOptions } from '../src/service/memory/helpers.ts'
 import assert from 'node:assert/strict'
 import { Context } from 'cordis'
@@ -29,7 +26,6 @@ const settle = async () => {
 const model = { provider: ProviderId('test'), model: ModelId('chat') }
 
 function createHarness(config: {
-    roster?: LivingMemoryUserProfileRepository
     conversationKey?: string
     overheard?: boolean
     recallInterval?: number
@@ -96,7 +92,7 @@ function createHarness(config: {
                 const text = await recallResult
                 if (text !== null) await save(text)
             }
-        }, logger, async messages => renderLivingMemoryTranscript(messages)) : {
+        }, logger) : {
             queue: async (_settings: unknown, scope: ChatHistoryScope,
                 history: LivingMemoryTranscriptMessage[], position: number) => {
                 recalls.push({ scope, history, position })
@@ -111,8 +107,7 @@ function createHarness(config: {
             },
             clearByConversation: () => {}
         } as never,
-        roster: config.roster ?? { resolveTurn: async (_preset, speakers) => ({ users: '', keys: [...speakers.keys()] }) },
-        userProfiles: { renderForSpeakers: async (_preset: string, keys: string[]) => { profiles.push(keys); return keys.length ? profileText : '' } },
+        userProfiles: { renderForSpeakers: async (_preset, speakers) => { profiles.push([...speakers.keys()]); return speakers.size ? profileText : '' } },
         settingsOf: () => ({
             enableAutoDream: true, enableConversationIsolation: false, snapshotScope: 'conversation', snapshotMaxLines: 5,
             enableSnapshotInjection: true, enableUserProfileInjection: false,
@@ -212,23 +207,6 @@ it('uses the waking route when two channels sharing a custom key reuse a platfor
     await h.observed(4, '乙群答复', { self: true, routeId: 'B', cid: 'channel:B' })
     await h.turn(agent)
     assert.deepEqual(h.recalls[0].history.map(row => row.contentLines), [['乙群上一条'], ['乙群唤醒'], ['乙群答复']])
-})
-
-it('injects the current group name with the snapshot when profiles are disabled', async () => {
-    await withLivingMemoryRepository(async (_, repository) => {
-        await repository.registerSpeakers('preset-1', [testSpeaker('统一名', 'user-1')])
-        const h = createHarness({
-            roster: repository.userProfiles,
-            rules: { enableUserProfileInjection: false, enableSnapshotInjection: true }
-        })
-        await h.observed(1, '问', { name: '群内小名' })
-        h.setSnapshot('统一名喜欢红茶')
-        const agent = h.agent()
-        await h.begin(agent, [h.user(1)])
-        const messages = await h.request(agent)
-        assert.match(injectionBody(messages.at(-1)!.content), /<users>[\s\S]*群内小名#user-1.*统一名[\s\S]*<memory>/)
-        assert.equal(h.profiles.length, 0)
-    })
 })
 
 it('refreshes the snapshot and profile bodies after a tool and on retry without changing history', async () => {

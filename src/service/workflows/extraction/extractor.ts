@@ -1,3 +1,4 @@
+import type { MemorySpeaker } from '../../../contracts/memory.ts'
 import type { Context } from 'cordis'
 import { getModelSkipReason, type ModelSkipReason } from '../model.ts'
 import type { AttributedMemoryItem } from '../../../contracts/workflows.ts'
@@ -23,10 +24,7 @@ export interface LivingMemoryExtractionContext {
     presetId: string
     presetLabel?: string | undefined
     presetPrompt: string
-    speakers: Array<{
-        speakerLabel: string
-        speakerKey: string
-    }>
+    speakers: MemorySpeaker[]
 }
 
 export class LivingMemoryExtractor {
@@ -50,7 +48,6 @@ export class LivingMemoryExtractor {
             tool: extractionResultTool,
             ...buildExtractionPrompts({
                 chatHistory: input,
-                speakerLabels: context.speakers.map(speaker => speaker.speakerLabel),
                 assistantLabel: resolveScopeAssistantLabel(context),
                 presetPrompt: context.presetPrompt
             }),

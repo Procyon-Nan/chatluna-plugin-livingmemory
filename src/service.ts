@@ -1,4 +1,3 @@
-import { registerIdentity } from './service/persistence/identity.ts'
 import type { Agent } from '@chatluna/agent'
 import { PresetTasks } from './service/workflows/preset_tasks.ts'
 import { Context, Service } from 'cordis'
@@ -22,7 +21,6 @@ import { LivingMemoryAgenticRecallExecutor } from './service/workflows/recall/ag
 import { LivingMemoryRecallCoordinator } from './service/workflows/recall/coordinator.ts'
 import { LivingMemoryExtractor } from './service/workflows/extraction/extractor.ts'
 import { LivingMemoryExtractionCoordinator } from './service/workflows/extraction/coordinator.ts'
-import { LivingMemoryMessageFormatter } from './service/transcript/message_formatter.ts'
 import { LivingMemoryPresetPersonaService } from './service/memory/preset_persona.ts'
 import { LivingMemoryUserProfileService } from './service/user_profile.ts'
 import { LivingMemoryDreamService } from './service/workflows/dream/service.ts'
@@ -144,19 +142,16 @@ export default class LivingmemoryService extends Service {
             this.repository,
             ctx.logger
         )
-        const formatter = new LivingMemoryMessageFormatter(this.repository.userProfiles)
         this.recallCoordinator = new LivingMemoryRecallCoordinator(
             config.subModel,
             this.history,
             this.repository,
             new LivingMemoryAgenticRecallExecutor(ctx, config.subModel, this.searchEngine),
-            ctx.logger,
-            (messages, presetId) => formatter.renderRecall(messages, presetId)
+            ctx.logger
         )
         this.extractionCoordinator = new LivingMemoryExtractionCoordinator(
             this.history,
             this.mutations,
-            formatter,
             new LivingMemoryExtractor(ctx, config.mainModel),
             this.presetPersona,
             ctx.logger,
@@ -172,7 +167,6 @@ export default class LivingmemoryService extends Service {
             recall: this.recallCoordinator,
             extraction: this.extractionCoordinator,
             userProfiles: this.userProfiles,
-            roster: this.repository.userProfiles,
             repository: this.repository,
             settingsOf: (...args) => routeSettings(ctx, ...args)
         })
@@ -215,7 +209,6 @@ export default class LivingmemoryService extends Service {
     /** 注册会话钩子与记忆工具；插件卸载时随 effect 一并注销。 */
     private register(): Disposable {
         const stopHooks = this.conversationHooks.register()
-        const identity = registerIdentity(this.ctx, this.repository, this.mutations)
         this.registerCommands()
         this.registerWebUI()
         const stopTools = registerLivingMemoryTools(this.ctx, this.providers, {
@@ -231,9 +224,8 @@ export default class LivingmemoryService extends Service {
                 return { presetId, routeId, isolated: settings.enableConversationIsolation }
             }
         })
-        return async () => {
+        return () => {
             stopHooks()
-            await identity.dispose()
             return stopTools?.()
         }
     }

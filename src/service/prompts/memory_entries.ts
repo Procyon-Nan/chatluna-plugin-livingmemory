@@ -1,3 +1,4 @@
+import { speakerRef } from '../memory/speaker_identity.ts'
 import type { LivingMemoryGetMessagesMemory, MemoryEntryWithSource, PresetSpeakerRecord } from '../../contracts/memory.ts'
 
 type ContextEntry = Pick<MemoryEntryWithSource, 'id' | 'type' | 'updatedAt' | 'sentiment' | 'sourceLabel' | 'content'>
@@ -19,13 +20,13 @@ export function renderMemoriesForModel(entries: readonly (ContextEntry & { speak
 }
 
 export function renderDreamMemories(entries: readonly DreamPromptEntry[], speakers: readonly PresetSpeakerRecord[]) {
-    const byKey = new Map(speakers.map(speaker => [speaker.speakerKey, speaker]))
+    const byKey = new Map(speakers.map(speaker => [speaker.speakerKey, speakerRef(speaker)]))
     return entries.map(entry => {
         const details: string[] = []
         if (entry.importance !== null) details.push(`importance=${entry.importance}`)
         details.push(`keywords=${entry.keywords.join('、')}`)
         if (entry.summary !== null) details.push(`summary=${entry.summary}`)
-        const labels = entry.speakerKeys.map(key => byKey.get(key)!.speakerLabel)
+        const labels = entry.speakerKeys.map(key => byKey.get(key)!)
         return `${renderEntry(entry, true, details)}\nspeakerLabels=${JSON.stringify(labels)}`
     }).join(entrySeparator)
 }

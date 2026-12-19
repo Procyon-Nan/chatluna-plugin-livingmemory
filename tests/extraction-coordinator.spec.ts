@@ -1,4 +1,3 @@
-import { LivingMemoryMessageFormatter } from '../src/service/transcript/message_formatter.ts'
 import { it } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AttributedMemoryItem } from '../src/contracts/workflows.ts'
@@ -42,13 +41,12 @@ function createHarness(options: {
     const coordinator = new LivingMemoryExtractionCoordinator(
         options.framework ? new LivingMemoryChatHistory(options.framework) : messageLog,
         {
-            async appendExtractedMemories(scope, sourceOriginMessages, extracted, speakers) {
+            async appendExtractedMemories(scope, sourceOriginMessages, extracted) {
                 appended.push({ scope, sourceOriginMessages })
                 const memories = extracted.map((_, i) => createMemoryEntry(String(i)))
-                return { memories, warnings: [], speakers }
+                return { memories, warnings: [] }
             }
         },
-        new LivingMemoryMessageFormatter({ bindings: undefined, byAccount: async () => new Map() }),
         {
             async extract(input) {
                 inputs.push(input)

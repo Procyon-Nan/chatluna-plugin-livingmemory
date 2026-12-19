@@ -9,9 +9,9 @@ transfer.export: Export memories
 transfer.import: Import memories
 transfer.confirmTitle: 'Import into “{target}”?'
 transfer.preview: 'Export from “{source}”: {entries} memories, {profiles} profiles and {speakers} speakers.'
-transfer.merge: Imported memories replace those with matching IDs. Other memories are kept. Profiles are merged according to local account links.
+transfer.merge: Imported memories replace those with matching IDs. Other memories are kept. Profiles with the same platform and account ID are replaced.
 transfer.confirm: Confirm import
-transfer.invalid: Choose a JSON file exported by LivingMemory (format versions 1–8).
+transfer.invalid: Choose a JSON file exported by LivingMemory (format versions 1–7).
 transfer.imported: 'Imported into “{target}”: {entries} memories, {profiles} profiles and {speakers} speakers.'
 empty.noPreset: No preset data yet. Create your first memory or import a file.
 
@@ -113,8 +113,6 @@ common.next: Next
 tab.profiles: Profiles
 
 profiles.empty: No people registered in this preset
-profiles.rename: Rename
-profiles.name: Person name
 profiles.pending: No profile yet
 profiles.directory: User directory
 profiles.linkedMemories: Linked active memories
@@ -162,7 +160,7 @@ guide.overheard.text: Overheard extraction applies only to groups and is off by 
 guide.sharing.title: Can two groups using the same preset share a snapshot?
 guide.sharing.text: Each conversation has its own snapshot by default. To share one between two groups using the same preset, select preset sharing in both groups’ conversation rules. The groups share recall results; each still reads its own chat history and tracks its own recall interval. A group with conversation isolation enabled always uses its own snapshot and searches only its own and global memories within the preset.
 guide.profiles.title: How do I use existing user profiles in a chat?
-guide.profiles.text: Enable profile injection in the conversation rule. Each request uses the latest profiles of speakers in the wake window and anyone who has joined the turn. Linked accounts share a profile. View accounts and rename people in the directory. Group names are matched to the person in each request.
+guide.profiles.text: Enable profile injection in the conversation rule. Each platform account has its own profile per preset. The same account uses one profile across groups, shown with the current display name and user ID.
 guide.dream: How Dream organizes memories
 guide.dream.intro: Dream uses the main model to compare memories and decide which to keep, update, merge, split, or archive. For example, “I take my coffee without sugar” and “I like unsweetened coffee” can become a single preference. Choose a main model with a context window of at least 200k tokens for Dream.
 guide.dream.auto.title: Automatic runs start with newly extracted memories

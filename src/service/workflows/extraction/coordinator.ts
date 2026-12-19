@@ -5,7 +5,7 @@ import { planExtractionChunks } from './chunks.ts'
 import { ModelTrace, formatTraceMemory, traceText, type TraceSpeakers } from '../trace_memory.ts'
 import { PresetTasks } from '../preset_tasks.ts'
 import type { LivingMemoryExtractor } from './extractor.ts'
-import type { LivingMemoryMessageFormatter } from '../../transcript/message_formatter.ts'
+import { toExtractionPayload } from '../../transcript/message_formatter.ts'
 import { type ExtractionRecorder, type QueueExtractionOptions, memorySourceId, scopeKey } from '../../memory/helpers.ts'
 import type { ExtractionMemoryWriter } from '../../../contracts/workflows.ts'
 import type {
@@ -15,10 +15,6 @@ import type {
 import { toHistoryTranscriptMessages } from '../../chat_history.ts'
 import type { ChatHistoryEntry, ChatHistoryScope, LivingMemoryChatHistory } from '../../chat_history.ts'
 
-type ExtractionFormatter = Pick<
-    LivingMemoryMessageFormatter,
-    'toExtractionPayload'
->
 type ExtractionModel = Pick<LivingMemoryExtractor, 'extract'>
 
 /** 提取排干所需的消息日志读取面。 */
@@ -58,7 +54,6 @@ export class LivingMemoryExtractionCoordinator {
     constructor(
         private readonly messageLog: ExtractionMessageLog,
         private readonly memoryWriter: ExtractionMemoryWriter,
-        private readonly formatter: ExtractionFormatter,
         private readonly extractor: ExtractionModel,
         private readonly presetPersona: PresetPersonaResolver,
         private readonly logger: Pick<Logger, 'warn'>,
@@ -299,7 +294,7 @@ export class LivingMemoryExtractionCoordinator {
         signal: AbortSignal,
         trace: ModelTrace
     ): Promise<SavedExtraction | false | undefined> {
-        const payload = await this.formatter.toExtractionPayload(messages, scope.presetId)
+        const payload = toExtractionPayload(messages)
         const input = `${header}\n\n${payload.input}`
 
         const presetPrompt = await this.presetPersona.resolveOrGenerateCardText(
@@ -344,7 +339,7 @@ export class LivingMemoryExtractionCoordinator {
             for (const warning of saved.warnings) {
                 this.logger.warn(`记忆提取索引同步延期，预设 ${scope.presetId}，${warning}`)
             }
-            const speakers = new Map(saved.speakers.map(speaker => [speaker.speakerKey, speaker]))
+            const speakers = new Map(payload.speakers.map(speaker => [speaker.speakerKey, speaker]))
             resultBatch = { memories: saved.memories, speakers }
             void trace.end({
                 status: 'ok',

@@ -1,18 +1,19 @@
+import type { MemoryScope, MemorySpeaker } from '../../contracts/memory.ts'
 import { MemoryInputError } from './errors.ts'
 import { createHash } from 'node:crypto'
-
-const collapseWhitespace = (value: string) => value.replace(/\s+/gu, ' ').trim()
-
-export const normalizeSpeakerLabel = collapseWhitespace
-
-const normalizedName = (speakerLabel: string) => {
-    return collapseWhitespace(speakerLabel).toLowerCase()
-}
 
 export const createSpeakerKey = (platform: string, speakerId: string) => {
     return createHash('sha256')
         .update(`${platform.trim()}\u0000${speakerId.trim()}`)
         .digest('hex')
+}
+
+export function resolveScopeSpeakerKeys(scope: MemoryScope) {
+    return scope.platform && scope.userId ? [createSpeakerKey(scope.platform, scope.userId)] : []
+}
+
+export function speakerRef({ platform, speakerId }: Pick<MemorySpeaker, 'platform' | 'speakerId'>) {
+    return `${platform}:${speakerId}`
 }
 
 export const normalizeSpeakerKeys = (
@@ -27,19 +28,20 @@ export const normalizeSpeakerKeys = (
     ].sort()
 }
 
-export const resolveSpeakerKeysByLabels = (
-    speakerLabels: readonly string[],
-    speakers: readonly {
-        speakerKey: string
-        speakerLabel: string
-    }[]
-) => {
-    return normalizeSpeakerKeys(speakerLabels.map(label => {
-        const key = normalizedName(label)
-        const matches = speakers.filter(speaker => normalizedName(speaker.speakerLabel) === key)
-        const keys = new Set(matches.map(speaker => speaker.speakerKey))
-        if (!keys.size) throw new MemoryInputError(`unknown speaker label: ${label}`)
-        if (keys.size > 1) throw new MemoryInputError(`ambiguous speaker label: ${label}`)
-        return matches[0]!.speakerKey
+export function resolveSpeakerKeysByLabels(
+    labels: readonly string[],
+    speakers: readonly MemorySpeaker[],
+    platform?: string
+) {
+    return normalizeSpeakerKeys(labels.map(label => {
+        const ref = label.trim()
+        const exact = speakers.find(speaker => speakerRef(speaker) === ref)
+        if (exact) return exact.speakerKey
+        if (platform && ref.includes('#')) {
+            const id = ref.slice(ref.lastIndexOf('#') + 1)
+            const current = speakers.find(speaker => speaker.platform === platform && speaker.speakerId === id)
+            if (current) return current.speakerKey
+        }
+        throw new MemoryInputError(`unknown speaker label: ${label}`)
     }))
 }

@@ -1,4 +1,3 @@
-import type { LivingMemoryUserProfileRepository } from './persistence/user_profiles.ts'
 import { activePresetOf, isCustomConversation, type RouteSettings } from '../routing.ts'
 import type { Context, Disposable } from 'cordis'
 import type { Agent } from '@chatluna/agent'
@@ -22,7 +21,6 @@ interface LivingMemoryConversationHooksOptions {
     history: LivingMemoryChatHistory
     recall: LivingMemoryRecallCoordinator
     extraction: LivingMemoryExtractionCoordinator
-    roster: Pick<LivingMemoryUserProfileRepository, 'resolveTurn'>
     userProfiles: Pick<LivingMemoryUserProfileService, 'renderForSpeakers'>
     repository: Pick<SnapshotRepository, 'getSnapshot'>
     settingsOf: (key: string, location?: Agent['options']['location'], routeId?: string, noticeSessionId?: string) => RouteSettings
@@ -92,7 +90,7 @@ export class LivingMemoryConversationHooks {
             if (!turn?.trace) return
             delete turn.trace.prepared
             if (!this.isCurrent(turn)) return
-            this.collectTurnSpeakers(request.agent, turn)
+            if (turn.settings.enableUserProfileInjection) this.collectTurnSpeakers(request.agent, turn)
             const sections = await this.renderInjection(turn)
             const text = sections.map(section => section.text).filter(Boolean).join('\n\n')
             if (!text || request.signal.aborted || this.turns.get(request.agent) !== turn || !this.isCurrent(turn)) return
@@ -177,7 +175,7 @@ export class LivingMemoryConversationHooks {
         const noticeSessionId = trigger?.kind === 'notice' ? String(agent.session.id) : undefined
         const settings = this.options.settingsOf(key, agent.options.location, routeId, noticeSessionId)
         const speakers = new Map<string, TurnSpeaker>()
-        if ((settings.enableUserProfileInjection || settings.enableSnapshotInjection) && position !== undefined && (!isCustomConversation(key) || routeId)) {
+        if (settings.enableUserProfileInjection && position !== undefined && (!isCustomConversation(key) || routeId)) {
             for (const row of this.recentChat(key, settings, position, routeId)) {
                 if (row.role === 'user' && row.userId !== undefined) {
                     speakers.set(createSpeakerKey(row.platform, row.userId), { name: row.name, userId: row.userId })
@@ -254,15 +252,13 @@ export class LivingMemoryConversationHooks {
     private async renderInjection({ state, speakers, settings, snapshotScope }: RunningTurn) {
         const { scope } = state
         const sections: InjectionSection[] = []
-        const { users, keys } = await this.options.roster.resolveTurn(scope.presetId, speakers)
-        if (users) sections.push({ label: '人物称呼', text: users })
         if (snapshotScope) {
             const snapshot = await this.options.repository.getSnapshot(snapshotScope)
             const lines = (snapshot ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
             sections.push({ label: '记忆快照', text: lines.length ? `<memory>\n${lines.map(line => `- ${line}`).join('\n')}\n</memory>` : '' })
         }
         if (settings.enableUserProfileInjection) {
-            const profiles = await this.options.userProfiles.renderForSpeakers(scope.presetId, keys)
+            const profiles = await this.options.userProfiles.renderForSpeakers(scope.presetId, speakers)
             sections.push({ label: '用户画像', text: profiles ? `<users_profile>\n${profiles}\n</users_profile>` : '' })
         }
         return sections

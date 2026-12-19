@@ -32,8 +32,12 @@ async function migratePreset(db: LivingMemoryTransaction, presetId: string) {
         keys.set(row.speakerKey, conflict ? undefined : identity?.speakerKey)
         if (!identity) continue
         const key = identity.speakerKey
+        const previous = canonical.get(key)
+        const speakerAliases = [...new Set([
+            ...(previous?.speakerAliases ?? []), ...(row.speakerAliases ?? []), identity.speakerLabel
+        ])]
         canonical.set(key, {
-            ...row, ...identity, id: createPresetSpeakerId(presetId, key)
+            ...row, ...identity, id: createPresetSpeakerId(presetId, key), speakerAliases
         })
     }
 
@@ -83,7 +87,7 @@ async function migratePreset(db: LivingMemoryTransaction, presetId: string) {
     return true
 }
 
-async function migrateLegacyKeys(ctx: Context) {
+export async function migrateSpeakerIdentities(ctx: Context) {
     const database = ctx.get('database')!
     if ((await database.get('living_memory_identity_backup', { id: 'completed' })).length) return
     const tables = ['living_memory_preset_speaker', 'living_memory_user_profile', 'living_memory_entry'] as const
@@ -100,20 +104,4 @@ async function migrateLegacyKeys(ctx: Context) {
         await db.create('living_memory_identity_backup', { id: 'completed', data: '[]' })
     })
     if (migrated.length) ctx.logger.warn('已迁移用户身份，原始记录保存在 living_memory_identity_backup，涉及预设 %o', migrated)
-}
-
-export async function migrateSpeakerIdentities(ctx: Context) {
-    await migrateLegacyKeys(ctx)
-    const database = ctx.get('database')!
-    const rows = await database.get('living_memory_preset_speaker', { accounts: { $exists: false } })
-    if (!rows.length) return
-    await database.transact(async db => {
-        for (const row of rows) {
-            const { platform, speakerId, speakerLabel } = stableIdentity(row)!
-            await db.set('living_memory_preset_speaker', { id: row.id }, {
-                accounts: [{ platform, speakerId, nickname: speakerLabel }],
-                platform: null, speakerId: null, speakerAliases: null
-            })
-        }
-    })
 }

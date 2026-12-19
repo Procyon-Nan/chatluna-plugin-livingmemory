@@ -11,9 +11,9 @@ transfer.export: 导出记忆
 transfer.import: 导入记忆
 transfer.confirmTitle: 导入到「{target}」？
 transfer.preview: 文件导出自「{source}」，包含 {entries} 条记忆、{profiles} 份画像和 {speakers} 位说话者。
-transfer.merge: 导入会覆盖 ID 匹配的记忆，保留其他记忆。用户画像按本地账号绑定关系合并。
+transfer.merge: 导入会覆盖 ID 匹配的记忆，保留其他记忆。同一平台和账号 ID 的画像将被覆盖。
 transfer.confirm: 确认导入
-transfer.invalid: 无法识别该文件。请选择 LivingMemory 导出的 JSON 文件（格式版本 1–8）。
+transfer.invalid: 无法识别该文件。请选择 LivingMemory 导出的 JSON 文件（格式版本 1–7）。
 transfer.imported: 已导入到「{target}」：{entries} 条记忆、{profiles} 份画像、{speakers} 位说话者。
 empty.noPreset: 还没有预设数据。可以新建第一条记忆，也可以从文件导入。
 
@@ -41,7 +41,7 @@ guide.overheard.text: 「允许群友闲聊触发记忆提取」仅用于群聊�
 guide.sharing.title: 同一预设下的两个群能共用快照吗？
 guide.sharing.text: 默认每个会话各用一份快照。要让同一预设下的两个群共用一份，在适用于这两个群的对话规则中，将「记忆快照的使用范围」设为「所有会话共享一个记忆快照」。两个群共享召回结果，仍各自读取聊天记录、计算召回间隔。开启「会话记忆隔离」后，这份规则涉及的会话各用独立快照。
 guide.profiles.title: 已经生成了用户画像，怎样在聊天中使用？
-guide.profiles.text: 在对话规则中开启「向 bot 注入用户画像」。每次请求会使用唤醒窗口和本轮新增发言人的最新画像。绑定账号共享画像，可在用户目录中查看关联账号并修改统一名称。群名片变化时会在请求中标明对应人物。
+guide.profiles.text: 在对话规则中开启「向 bot 注入用户画像」。同一预设中，每个平台账号独立保存画像。同一账号在不同群聊中共用画像，注入时显示当前聊天中的称呼和用户 ID。
 guide.dream: Dream 如何整理记忆
 guide.dream.intro: Dream 让主模型对照已有的记忆，决定哪些该保留、更新、合并、拆分或归档。例如，“我喝咖啡不加糖”和“我喜欢无糖咖啡”可以合并成一条偏好。使用 Dream 时，请选择上下文窗口至少为 200k tokens 的主模型。
 guide.dream.auto.title: 自动整理：从刚提取的新记忆开始
@@ -152,8 +152,6 @@ common.next: 下一页
 tab.profiles: 用户画像
 
 profiles.empty: 此预设还没有登记人物
-profiles.rename: 改名
-profiles.name: 统一人物名称
 profiles.pending: 尚未生成画像
 profiles.directory: 用户目录
 profiles.linkedMemories: 关联的活跃记忆

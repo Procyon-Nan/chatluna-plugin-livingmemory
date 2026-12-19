@@ -1,17 +1,16 @@
-import { MemoryInputError } from '../memory/errors.ts'
-import { createSpeakerKey } from '../memory/speaker_identity.ts'
+import { resolveScopeSpeakerKeys, speakerRef } from '../memory/speaker_identity.ts'
 import { importPresetData } from './preset_import.ts'
 import type { Context } from 'cordis'
 import type {
     LivingMemoryPresetExport,
-    LivingMemoryPresetExportV8,
+    LivingMemoryPresetExportV7,
     MemoryEntryRecord,
     MemoryMutationInput,
     MemoryScope,
     SnapshotScope,
     MemorySourceMessage,
     MemoryUpdatePatch,
-    SpeakerAccount,
+    MemorySpeaker,
     PresetSpeakerRecord,
     UserProfileInput,
     UserProfileRecord
@@ -181,9 +180,9 @@ export class LivingMemoryRepository
         const entries = await this.entries.getSearchEntriesByPresetAndIds(presetId, ids)
         const keys = [...new Set(entries.flatMap(entry => entry.speakerKeys))]
         const people = keys.length ? await this.listPresetSpeakers(presetId, keys) : []
-        const names = new Map(people.map(person => [person.speakerKey, person.speakerLabel]))
+        const refs = new Map(people.map(person => [person.speakerKey, speakerRef(person)]))
         return this.withSourceLabels(entries.map(({ speakerKeys, ...entry }) => ({
-            ...entry, speakerLabels: speakerKeys.map(key => names.get(key)!)
+            ...entry, speakerLabels: speakerKeys.map(key => refs.get(key)!)
         })))
     }
 
@@ -199,20 +198,12 @@ export class LivingMemoryRepository
         )
     }
 
-    async createMemory(
+    createMemory(
         scope: MemoryScope,
         input: MemoryMutationInput,
         speakerKeys?: string[]
     ): Promise<MemoryEntryRecord> {
-        return this.entries.createMemory(scope, input, speakerKeys ?? await this.resolveScopeSpeakers(scope))
-    }
-
-    async resolveScopeSpeakers(scope: MemoryScope) {
-        if (!scope.platform || !scope.userId) return []
-        const index = await this.userProfiles.byAccount(scope.presetId)
-        const person = index.get(createSpeakerKey(scope.platform, scope.userId))
-        if (!person) throw new MemoryInputError('当前账号尚未注册。')
-        return [person.speakerKey]
+        return this.entries.createMemory(scope, input, speakerKeys ?? resolveScopeSpeakerKeys(scope))
     }
 
     updateMemory(id: string, patch: MemoryUpdatePatch) {
@@ -272,7 +263,7 @@ export class LivingMemoryRepository
         return this.userProfiles.listPresetSpeakers(presetId, speakerKeys)
     }
 
-    registerSpeakers(presetId: string, speakers: SpeakerAccount[]) {
+    registerSpeakers(presetId: string, speakers: MemorySpeaker[]) {
         return this.userProfiles.registerSpeakers(presetId, speakers)
     }
 
@@ -318,12 +309,11 @@ export class LivingMemoryRepository
             await database.remove('living_memory_user_profile', { presetId })
             await database.remove('living_memory_preset_speaker', { presetId })
         })
-        this.userProfiles.invalidate(presetId)
     }
 
     async exportPresetData(
         presetId: string
-    ): Promise<LivingMemoryPresetExportV8> {
+    ): Promise<LivingMemoryPresetExportV7> {
         const [entries, userProfiles, presetSpeakers] = await Promise.all([
             this.entries.listEntriesByPreset(presetId),
             this.userProfiles.listUserProfilesByPreset(presetId),
@@ -331,7 +321,7 @@ export class LivingMemoryRepository
         ])
 
         return {
-            version: 8,
+            version: 7,
             exportedAt: new Date().toISOString(),
             sourcePresetId: presetId,
             entries: entries.map((entry) => ({
@@ -360,20 +350,19 @@ export class LivingMemoryRepository
             presetSpeakers: presetSpeakers.map((speaker) => ({
                 speakerKey: speaker.speakerKey,
                 speakerLabel: speaker.speakerLabel,
-                accounts: speaker.accounts,
+                speakerAliases: speaker.speakerAliases,
+                platform: speaker.platform,
+                speakerId: speaker.speakerId,
                 createdAt: speaker.createdAt.toISOString(),
                 updatedAt: speaker.updatedAt.toISOString()
             }))
         }
     }
 
-    async importPresetData(targetPresetId: string, data: LivingMemoryPresetExport) {
-        return this.userProfiles.queue.run(targetPresetId, async () => {
-            const result = await importPresetData(this.ctx, callback => this.runTransaction(callback),
-                targetPresetId, data, this.userProfiles)
-            this.userProfiles.invalidate(targetPresetId)
-            return result
-        })
+    importPresetData(targetPresetId: string, data: LivingMemoryPresetExport) {
+        return this.userProfiles.queue.run(targetPresetId, () =>
+            importPresetData(this.ctx, callback => this.runTransaction(callback), targetPresetId, data)
+        )
     }
 
     async listDistinctPresetIds(): Promise<string[]> {

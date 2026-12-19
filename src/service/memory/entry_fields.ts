@@ -34,7 +34,7 @@ export const normalizeMemoryImportance = (
     value: number | null | undefined
 ): number | null => (value == null ? null : Math.min(1, Math.max(0, value)))
 
-/** 只将工具可编辑的六个字段传给仓储。说话人昵称由调用方按预设解析。 */
+/** 只将工具可编辑的六个字段传给仓储。调用方单独解析关联账号。 */
 export const toMemoryFields = (memory: ExtractedMemoryItem) => ({
     type: memory.type,
     content: memory.content,

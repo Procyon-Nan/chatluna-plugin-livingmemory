@@ -110,7 +110,7 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
         params: Schema.object({ presetId: Schema.string().required() }),
         get: async ({ presetId }: { presetId: string }) => {
             const speakers = await ui.admin.listPresetSpeakers(presetId)
-            return speakers.map(({ speakerKey, speakerLabel, accounts: [{ platform, speakerId }] }) => ({ speakerKey, speakerLabel, platform, speakerId }))
+            return speakers.map(({ speakerKey, speakerLabel, platform, speakerId }) => ({ speakerKey, speakerLabel, platform, speakerId }))
         },
         refreshOn
     })
@@ -314,21 +314,6 @@ export const livingMemoryWebUI = (ctx: Context, ui: LivingMemoryWebUI) => {
     )
 
     ctx.chatluna_webui.action(
-        'livingmemory.renameSpeaker',
-        {
-            input: Schema.object({
-                presetId: Schema.string().required(),
-                speakerKey: Schema.string().required(),
-                name: Schema.string().required()
-            })
-        },
-        async ({ presetId, speakerKey, name }, action) => {
-            await requireActionLevel(ctx, action, WRITE_LEVEL)
-            await ui.admin.renameSpeaker(presetId, speakerKey, name)
-        }
-    )
-
-    ctx.chatluna_webui.action(
         'livingmemory.updateProfile',
         {
             input: Schema.object({
@@ -442,9 +427,8 @@ const toProfileView = (profile: UserProfileListItem, linkedMemoryCount: number):
     id: profile.id,
     speakerKey: profile.speakerKey,
     speakerLabel: profile.speakerLabel,
-    accounts: profile.accounts,
-    speakerId: profile.accounts[0].speakerId,
-    platform: profile.accounts[0].platform,
+    speakerId: profile.speakerId,
+    platform: profile.platform,
     content: profile.content,
     linkedMemoryCount,
     updatedAt: profile.updatedAt.getTime()

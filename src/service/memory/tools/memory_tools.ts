@@ -31,10 +31,11 @@ import {
     resolveToolMemoryScope
 } from './tool_runtime.ts'
 
-function toolPresetId(call: ToolCallContext, resolveRoute?: ToolRouteResolver) {
-    const result = resolveToolMemoryPresetId(toolContext(call, resolveRoute).presetId)
+function toolPreset(call: ToolCallContext, resolveRoute?: ToolRouteResolver) {
+    const { agent, presetId } = toolContext(call, resolveRoute)
+    const result = resolveToolMemoryPresetId(presetId)
     if (!result.ok) throw new Error(describeLivingMemoryToolScopeFailure(result.reason))
-    return result.presetId
+    return { presetId: result.presetId, platform: call.location?.platform ?? agent?.options.location?.platform }
 }
 
 export const createCreateMemoryTool = (
@@ -55,11 +56,12 @@ export const createCreateMemoryTool = (
                 throw new Error(describeLivingMemoryToolScopeFailure(resolution.reason))
             }
 
+            const platform = call.location?.platform ?? resolution.scope.platform
             const createdMemories: { id: string; type: string }[] = []
             const warnings: string[] = []
             const speakers = await creation.listPresetSpeakers(resolution.scope.presetId)
             for (const memory of input.memories) {
-                const speakerKeys = resolveSpeakerKeysByLabels(memory.speakerLabels, speakers)
+                const speakerKeys = resolveSpeakerKeysByLabels(memory.speakerLabels, speakers, platform)
                 const record = await withIndexWarning(
                     creation.createMemory(resolution.scope, toMemoryFields(memory), speakerKeys), warnings, '保存'
                 )
@@ -81,13 +83,13 @@ export const createUpdateMemoryTool = (
         args: memoryUpdateTool.schema,
         traits: { effect: 'write' },
         async run(input: { memoryId: string; memory: ExtractedMemoryItem }, call: ToolCallContext) {
-            const presetId = toolPresetId(call, resolveRoute)
+            const { presetId, platform } = toolPreset(call, resolveRoute)
 
             const { memory } = input
             const refs = await modelMemoryIds(updates, presetId, [input.memoryId])
             const memoryId = refs.resolve(input.memoryId)
             const speakers = await updates.listPresetSpeakers(presetId)
-            const speakerKeys = resolveSpeakerKeysByLabels(memory.speakerLabels, speakers)
+            const speakerKeys = resolveSpeakerKeysByLabels(memory.speakerLabels, speakers, platform)
             const warnings: string[] = []
             const record = await withIndexWarning(
                 updates.updateActiveMemory(presetId, memoryId, toAttributedMemory(memory, speakerKeys)), warnings, '更新'
@@ -107,13 +109,13 @@ export const createMergeMemoriesTool = (
         args: memoryMergeTool.schema,
         traits: { effect: 'write' },
         async run(input: { sourceMemoryIds: string[]; memory: ExtractedMemoryItem }, call: ToolCallContext) {
-            const presetId = toolPresetId(call, resolveRoute)
+            const { presetId, platform } = toolPreset(call, resolveRoute)
 
             const refs = await modelMemoryIds(merges, presetId, input.sourceMemoryIds)
             const sourceMemoryIds = input.sourceMemoryIds.map(id => refs.resolve(id))
             const speakers = await merges.listPresetSpeakers(presetId)
             const { memory } = input
-            const speakerKeys = resolveSpeakerKeysByLabels(memory.speakerLabels, speakers)
+            const speakerKeys = resolveSpeakerKeysByLabels(memory.speakerLabels, speakers, platform)
             const result = await merges.mergeActiveMemories(
                 presetId,
                 sourceMemoryIds,
@@ -133,7 +135,7 @@ export const createSplitMemoryTool = (
         args: memorySplitTool.schema,
         traits: { effect: 'write' },
         async run(input: { sourceMemoryId: string; memories: ExtractedMemoryItem[] }, call: ToolCallContext) {
-            const presetId = toolPresetId(call, resolveRoute)
+            const { presetId, platform } = toolPreset(call, resolveRoute)
             const refs = await modelMemoryIds(splits, presetId, [input.sourceMemoryId])
             const sourceId = refs.resolve(input.sourceMemoryId)
             const speakers = await splits.listPresetSpeakers(presetId)
@@ -141,7 +143,7 @@ export const createSplitMemoryTool = (
                 presetId,
                 sourceId,
                 input.memories.map((memory) =>
-                    toAttributedMemory(memory, resolveSpeakerKeysByLabels(memory.speakerLabels, speakers))
+                    toAttributedMemory(memory, resolveSpeakerKeysByLabels(memory.speakerLabels, speakers, platform))
                 )
             )
             return splitToolResult(splits, presetId, sourceId, result)
@@ -158,7 +160,7 @@ export const createDeleteMemoryTool = (
         args: memoryDeleteTool.schema,
         traits: { effect: 'write' },
         async run(input: { memoryId: string }, call: ToolCallContext) {
-            const presetId = toolPresetId(call, resolveRoute)
+            const { presetId } = toolPreset(call, resolveRoute)
 
             const refs = await modelMemoryIds(archives, presetId, [input.memoryId])
             const memoryId = refs.resolve(input.memoryId)
@@ -179,7 +181,7 @@ export const createGetMessagesTool = (
         args: memoryGetMessagesTool.schema,
         traits: { effect: 'read' },
         async run(input: { memoryId: string }, call: ToolCallContext) {
-            const presetId = toolPresetId(call, resolveRoute)
+            const { presetId } = toolPreset(call, resolveRoute)
 
             const refs = await modelMemoryIds(sources, presetId, [input.memoryId])
             const memory = await sources.getMemorySourceMessages(presetId, refs.resolve(input.memoryId))

@@ -24,12 +24,10 @@ it('clears a shared snapshot after pending recall without touching the private s
         const gate = Promise.withResolvers<void>()
         const coordinator = new LivingMemoryRecallCoordinator('test/model', { after: async () => [] }, repository, {
             run: async (_settings, _origin, _input, _previous, save) => {
+                await gate.promise
                 await save('shared')
             }
-        }, logger, async () => {
-            await gate.promise
-            return '聊天记录'
-        })
+        }, logger)
         try {
             await coordinator.queue({ recallIntervalMessages: 2, snapshotMaxLines: 5, enableConversationIsolation: false, snapshotScope: 'preset' }, scope, chatHistory, 1, delivery)
             const cleared = coordinator.clearSnapshot(shared)
@@ -56,7 +54,7 @@ it('edits a shared snapshot in order while retaining the triggering conversation
                 await save([...previous, origin.conversationId].join('\n'))
                 if (origin.conversationId === 'B') bothSaved.resolve()
             }
-        }, logger, async () => '聊天记录')
+        }, logger)
         const rules = { recallIntervalMessages: 2, snapshotMaxLines: 5, enableConversationIsolation: false, snapshotScope: 'preset' as const }
         const shared = { presetId: scope.presetId, conversationId: null }
         try {

@@ -1,3 +1,4 @@
+import { renderLivingMemoryTranscript } from '../../transcript/transcript_renderer.ts'
 import type { Logger } from 'cordis'
 import type { PluginRun } from '@chatluna/conversations'
 import { formatTraceChange, ModelTrace } from '../trace_memory.ts'
@@ -37,8 +38,7 @@ export class LivingMemoryRecallCoordinator {
         private readonly messageLog: RecallMessageLog,
         private readonly repository: SnapshotRepository,
         private readonly agenticRecall: RecallAgenticExecutor,
-        private readonly logger: Pick<Logger, 'warn'>,
-        private readonly renderHistory: (messages: LivingMemoryTranscriptMessage[], presetId: string) => Promise<string>
+        private readonly logger: Pick<Logger, 'warn'>
     ) {}
 
     async queue(
@@ -137,10 +137,8 @@ export class LivingMemoryRecallCoordinator {
         trace: ModelTrace
     ) {
         signal.throwIfAborted()
-        const [input, snapshotText = ''] = await Promise.all([
-            this.renderHistory(chatHistory, scope.presetId),
-            this.repository.getSnapshot(snapshotScope)
-        ])
+        const input = renderLivingMemoryTranscript(chatHistory)
+        const snapshotText = await this.repository.getSnapshot(snapshotScope) ?? ''
         const snapshotLines =
             snapshotText === '' ? [] : snapshotText.split(/\r?\n/)
         let updatedSnapshot: string | null = null

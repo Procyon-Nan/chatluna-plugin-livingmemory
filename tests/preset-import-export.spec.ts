@@ -71,7 +71,7 @@ it('maps old and native conversation keys to actual target conversations and ign
             assert.equal(entry.sourceConversationId, samples[Number(entry.id)][1])
         }
         const exported = await repository.exportPresetData(presetId)
-        assert.equal(exported.version, 8)
+        assert.equal(exported.version, 7)
         assert.ok(exported.entries.every(entry => !Object.hasOwn(entry, 'sourceLabel')))
 
         // 模拟旧版已导入的数据；启动升级只改确定的旧键，不碰原生会话。
@@ -93,8 +93,8 @@ it('rolls back all batches when an entry or profile ID belongs to another preset
         const source = 'A', target = 'B'
         await repository.createMemory({ presetId: source, conversationId: '' }, { type: 'fact', content: 'original' })
         const alice = testSpeaker('Alice')
-        const people = await repository.registerSpeakers(source, [alice])
-        await repository.replaceUserProfile(source, { speakerKey: people.get(alice.speakerKey)!.speakerKey, speakerLabel: 'Alice', content: 'profile' })
+        await repository.registerSpeakers(source, [alice])
+        await repository.replaceUserProfile(source, { speakerKey: alice.speakerKey, speakerLabel: 'Alice', content: 'profile' })
         const original = await repository.exportPresetData(source)
         const file = { ...original, sourcePresetId: target }
         await assert.rejects(repository.importPresetData(target, file), /ID 已属于其他预设/)
@@ -113,16 +113,14 @@ it('rolls back all batches when an entry or profile ID belongs to another preset
 it('rolls back profile ID collisions within the same preset', async () => {
     await withLivingMemoryRepository(async (_, repo) => {
         const user = testSpeaker('Alice')
-        const people = await repo.registerSpeakers('p', [user])
-        const { speakerKey } = people.get(user.speakerKey)!
+        await repo.registerSpeakers('p', [user])
+        const { speakerKey } = user
         await repo.replaceUserProfile('p', {
             speakerKey, speakerLabel: 'Alice', content: '原画像'
         })
         const file = await repo.exportPresetData('p')
         const other = testSpeaker('Bob')
-        Object.assign(file.presetSpeakers[0], other, {
-            accounts: [{ platform: other.platform, speakerId: other.speakerId, nickname: other.speakerLabel }]
-        })
+        Object.assign(file.presetSpeakers[0], other)
         file.userProfiles[0].speakerKey = other.speakerKey
         await assert.rejects(repo.importPresetData('p', file), /画像 ID 已属于其他用户/)
         assert.equal((await repo.listUserProfilesByPreset('p'))[0].speakerKey, speakerKey)

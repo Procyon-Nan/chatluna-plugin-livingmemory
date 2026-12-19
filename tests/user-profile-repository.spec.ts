@@ -21,12 +21,12 @@ it('migrates confirmed keys together and isolates unconfirmed profiles across pl
         await migrateSpeakerIdentities(ctx)
         await migrateSpeakerIdentities(ctx)
         const other = testSpeaker('Alice', '42', 'discord')
-        const people = await repo.registerSpeakers(presetId, [other])
+        await repo.registerSpeakers(presetId, [other])
         assert.deepEqual((await repo.getEntryById(entry.id))?.speakerKeys, [user.speakerKey])
         assert.deepEqual(await repo.listActiveMemorySpeakerLinks(presetId, [user.speakerKey, 'legacy', 'unknown']), [
             { speakerKey: user.speakerKey, memoryId: entry.id }
         ])
-        assert.deepEqual(await repo.listUserProfilesBySpeakerKeys(presetId, [people.get(other.speakerKey)!.speakerKey]), [])
+        assert.deepEqual(await repo.listUserProfilesBySpeakerKeys(presetId, [other.speakerKey]), [])
         assert.equal((await repo.listUserProfilesBySpeakerKeys(presetId, [user.speakerKey]))[0].content, 'legacy')
         const [backup] = await db.get('living_memory_identity_backup', { id: 'preset:p' })
         assert.equal(JSON.parse(backup.data).profiles.length, 2)
@@ -51,21 +51,5 @@ it('isolates a legacy key shared by complete and incomplete identities', async (
         assert.deepEqual(await repo.listUserProfilesByPreset(presetId), [])
         const [backup] = await ctx.database.get('living_memory_identity_backup', { id: 'preset:' + presetId })
         assert.equal(JSON.parse(backup.data).profiles[0].content, '旧画像')
-    })
-})
-
-it('upgrades a previously migrated roster without changing its memory keys', async () => {
-    await withLivingMemoryRepository(async (ctx, repo) => {
-        const { nickname, ...account } = testSpeaker('原名', '42')
-        const presetId = 'existing'
-        await ctx.database.create('living_memory_identity_backup', { id: 'completed', data: '[]' })
-        await ctx.database.create('living_memory_preset_speaker', {
-            id: 'legacy', presetId, ...account, createdAt: new Date(), updatedAt: new Date()
-        })
-        await migrateSpeakerIdentities(ctx)
-        await migrateSpeakerIdentities(ctx)
-        const [person] = await repo.listPresetSpeakers(presetId)
-        assert.equal(person.speakerKey, account.speakerKey)
-        assert.deepEqual(person.accounts, [{ platform: 'onebot', speakerId: '42', nickname: '原名' }])
     })
 })

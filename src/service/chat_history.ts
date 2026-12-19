@@ -18,7 +18,6 @@ export interface ChatHistoryEntry extends Pick<ObservedMessage, 'content' | 'quo
     platform: string
     userId?: string | undefined
     name?: string | undefined
-    nickname?: string | undefined
     timestamp: number
     role: 'user' | 'assistant'
     source?: SourcePeer | undefined
@@ -157,7 +156,7 @@ export class LivingMemoryChatHistory {
         const platform = row.cid.split(':', 1)[0]
         return {
             position, messageId: row.id,
-            source, platform, userId: row.userId, name: row.name ?? row.nickname, nickname: row.nickname,
+            source, platform, userId: row.userId, name: row.name ?? row.nickname,
             timestamp: row.time, role: row.self ? 'assistant' : 'user', content: row.content, quote: row.quote
         }
     }
@@ -171,7 +170,7 @@ export function toHistoryTranscriptMessages(
     return entries.map((entry) => {
         const assistant = entry.role === 'assistant'
         const identity = !assistant && entry.platform && entry.userId
-            ? { platform: entry.platform, speakerId: entry.userId, nickname: entry.nickname?.trim() || entry.userId }
+            ? { platform: entry.platform, speakerId: entry.userId }
             : undefined
         const result = createLivingMemoryTranscriptMessageResult({
             role: entry.role,
