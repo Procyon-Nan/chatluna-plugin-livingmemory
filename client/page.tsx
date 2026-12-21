@@ -48,7 +48,7 @@ import {
     useTranslate
 } from '@chatluna/ui-client/client'
 import type { Translate } from '@chatluna/ui-client/client'
-import { useStored } from '@chatluna/ui-storage'
+import { readStored, useStored, writeStored } from '@chatluna/ui-storage'
 import { MemoryExplorer } from './memory-explorer.tsx'
 import { PresetActions } from './preset-actions.tsx'
 import { SettingsPanel } from './settings-panel.tsx'
@@ -82,6 +82,7 @@ const formatTime = (at: number | null | undefined) => {
     return `${calendarDate(date)} ${clockTime(date)}`
 }
 
+const presetKey = 'livingmemory.presetId'
 const statuses = ['active', 'archived', 'all'] as const
 type StatusFilter = (typeof statuses)[number]
 const tabs = ['entries', 'profiles', 'personas', 'search', 'settings', 'guide'] as const
@@ -92,18 +93,22 @@ export function LivingMemoryPage() {
     const t = useT()
     const status = useLive('livingmemory.status')
     const presets = status.data?.presets ?? []
-    const [selection, setSelection] = React.useState<{ presetId: string | undefined; status: StatusFilter; revision: number }>({
-        presetId: undefined, status: 'active', revision: 0
-    })
+    const [selection, setSelection] = React.useState(() => ({
+        presetId: readStored(presetKey), status: 'active' as StatusFilter, revision: 0
+    }))
     const [creating, setCreating] = React.useState(false)
     const [clearTarget, setClearTarget] = React.useState<string>()
     const [tab, setTab] = React.useState<Tab>('entries')
     const [settingsActions, setSettingsActions] = React.useState<HTMLDivElement | null>(null)
 
-    const active = selection.presetId ?? presets[0]
+    const active = presets.find(id => id === selection.presetId) ?? presets[0]
+    React.useEffect(() => {
+        if (active !== undefined) writeStored(presetKey, active)
+    }, [active])
+
     const createButton = <Button onClick={() => setCreating(true)}><PlusIcon />{t('entries.create')}</Button>
 
-    function selectPreset(presetId?: string, status: StatusFilter = 'active') {
+    function selectPreset(presetId: string, status: StatusFilter = 'active') {
         setSelection(previous => ({ presetId, status, revision: previous.revision + 1 }))
     }
 
@@ -164,7 +169,7 @@ export function LivingMemoryPage() {
                     onClose={() => setClearTarget(undefined)}
                     onDeleted={() => {
                         setClearTarget(undefined)
-                        selectPreset()
+                        selectPreset(clearTarget)
                         setTab('entries')
                     }} />
             )}
