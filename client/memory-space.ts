@@ -15,11 +15,10 @@ export interface Hit extends Point {
     connections: number
 }
 
-export const initialCamera = () => ({ x: 0, y: 0, zoom: 1, yaw: 0, pitch: -0.24 })
-export type Camera = ReturnType<typeof initialCamera>
+interface Camera { yaw: number; pitch: number }
 
-export function globeRadius(canvas: HTMLCanvasElement, zoom: number) {
-    return Math.min(canvas.clientWidth, canvas.clientHeight) * 0.448 * zoom
+export function globeRadius(canvas: HTMLCanvasElement) {
+    return Math.min(canvas.clientWidth, canvas.clientHeight) * 0.448
 }
 
 const golden = Math.PI * (3 - Math.sqrt(5))
@@ -64,9 +63,9 @@ export function draw(canvas: HTMLCanvasElement, dots: Dot[], count: number, came
     const ctx = canvas.getContext('2d')!
     const { clientWidth: width, clientHeight: height } = canvas
     const active = hint?.dot
-    const cx = width / 2 + camera.x
-    const cy = height / 2 + camera.y
-    const r = globeRadius(canvas, camera.zoom)
+    const cx = width / 2
+    const cy = height / 2
+    const r = globeRadius(canvas)
     const cos = Math.cos(camera.yaw), sin = Math.sin(camera.yaw)
     const cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch)
     const size = Math.min(13, Math.max(2, r * Math.min(0.04, 0.36 / Math.sqrt(dots.length))))

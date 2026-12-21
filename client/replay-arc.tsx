@@ -3,38 +3,111 @@ import { useTranslate } from '@chatluna/ui-client/client'
 import { Button } from '@chatluna/ui-kit'
 import { PauseIcon, PlayIcon } from 'lucide-react'
 
-export interface ReplayProps {
+interface ArcProps {
+    stage: React.RefObject<HTMLDivElement | null>
+    frame: { radius: number; width: number; height: number; side: boolean }
+    reduced: boolean
+    total: number
     count: number
+    timestamp: number
     playing: boolean
     onSeek(value: number): void
     onPlay(): void
 }
 
-interface ArcProps extends ReplayProps {
-    frame: { radius: number; width: number; height: number; side: boolean }
-    compact: boolean
-    total: number
-    timestamp: number
+function useWheelReplay({ stage, total, count, onSeek, reduced }: ArcProps, dragging: boolean) {
+    const [cursor, setCursor] = React.useState<number>()
+    const current = React.useEffectEvent(() => count)
+    const seek = React.useEffectEvent(onSeek)
+
+    React.useLayoutEffect(() => {
+        const el = stage.current!
+        let target: number | undefined
+        let frame = 0
+        let value: number
+        let last: number
+
+        function stop() {
+            cancelAnimationFrame(frame)
+            frame = 0
+            target = undefined
+            setCursor(undefined)
+        }
+
+        function animate(now: number) {
+            const to = Math.round(target!)
+            const remaining = (to - value) * Math.exp(-Math.max(0, now - last) / 50)
+            last = now
+            if (Math.abs(remaining) < Math.max(0.03, total / 2000)) {
+                frame = 0
+                setCursor(undefined)
+                seek(to)
+                return
+            }
+            value = to - remaining
+            setCursor(value)
+            const next = Math.round(value)
+            if (next !== current()) seek(next)
+            frame = requestAnimationFrame(animate)
+        }
+
+        function wheel(event: WheelEvent) {
+            const { deltaMode, deltaY } = event
+            if (event.ctrlKey || !deltaY) return
+            event.preventDefault()
+            if (dragging) return
+
+            // 每格约走时间轴的 5%。连续滚动累加目标，反向时从当前指针位置接手。
+            let ticks = deltaY
+            if (deltaMode === WheelEvent.DOM_DELTA_PIXEL) ticks /= 100
+            if (deltaMode === WheelEvent.DOM_DELTA_LINE) ticks /= 3
+            const distance = ticks * Math.max(1, (total - 1) / 20)
+            if (!frame) value = current()
+            let base = target ?? value
+            if (frame && (base - value) * distance > 0) base = value
+            target = Math.max(1, Math.min(total, base - distance))
+            if (frame) return
+
+            const end = Math.round(target)
+            if (reduced || end === value) return seek(end)
+            seek(value)
+            last = performance.now()
+            frame = requestAnimationFrame(animate)
+        }
+
+        el.addEventListener('wheel', wheel, { passive: false })
+        el.addEventListener('pointerdown', stop, true)
+        el.addEventListener('keydown', stop, true)
+        return () => {
+            stop()
+            el.removeEventListener('wheel', wheel)
+            el.removeEventListener('pointerdown', stop, true)
+            el.removeEventListener('keydown', stop, true)
+        }
+    }, [stage, total, reduced, dragging])
+
+    return cursor ?? count
 }
 
 const degree = Math.PI / 180
 
-export function ReplayArc({ frame, compact, count, total, timestamp, playing, onSeek, onPlay }: ArcProps) {
+export function ReplayArc(props: ArcProps) {
+    const { frame, count, total, timestamp, playing, onSeek, onPlay } = props
     const t = useTranslate('livingmemory')
     const [dragging, setDragging] = React.useState(false)
     const [focused, setFocused] = React.useState(false)
+    const position = useWheelReplay(props, dragging)
     const { width, height, side } = frame
-    if (!width || total === 1) return null
 
-    // 以向下为零度，右侧布局整体逆时针旋转 90°。缩放和平移时把弧线移到视口边缘。
+    // 以向下为零度，右侧布局整体逆时针旋转 90°。
     const length = side ? height : width
-    const radius = compact ? Math.min(190, length / 2 - 28) / Math.sin(13 * degree) : frame.radius + 42
-    const half = compact ? 13 * degree : Math.asin(Math.min(Math.sin(52 * degree), (length / 2 - 26) / radius))
-    const cx = compact && side ? width - 122 - radius : width / 2
-    const cy = compact && !side ? height + 31 - radius : height / 2
+    const radius = frame.radius + (side ? 58 : 42)
+    const half = Math.asin(Math.min(Math.sin(52 * degree), (length / 2 - 26) / radius))
+    const cx = width / 2
+    const cy = height / 2
     const start = -half + 41 / radius
     const span = half - start
-    const progress = (count - 1) / (total - 1)
+    const progress = (position - 1) / (total - 1)
     const ticks = 10 * Math.max(3, Math.round(radius * span / 72))
     const polar = (a: number) => `${radius * Math.sin(a)} ${radius * Math.cos(a)}`
     const path = `M ${polar(start)} A ${radius} ${radius} 0 0 0 ${polar(half)}`
@@ -54,7 +127,7 @@ export function ReplayArc({ frame, compact, count, total, timestamp, playing, on
     }
 
     return (
-        <div className="livingmemory-replay pointer-events-none absolute inset-0 text-foreground" data-docked={compact && side ? true : undefined}>
+        <div className="pointer-events-none absolute inset-0 text-foreground">
             <input type="range" className="sr-only" aria-label={t('entries.replay')} min={1} max={total} value={count}
                 aria-valuetext={`${date.toLocaleDateString()}, ${count} / ${total}`}
                 onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
@@ -111,7 +184,7 @@ export function ReplayArc({ frame, compact, count, total, timestamp, playing, on
                     <div className="text-base font-medium leading-none tracking-wide">
                         {String(date.getMonth() + 1).padStart(2, '0')} · {String(date.getDate()).padStart(2, '0')}
                     </div>
-                    {(playing || dragging || focused) && <div className="absolute mt-0.5 text-[10px] text-muted-foreground"
+                    {(count < total || dragging || focused) && <div className="absolute mt-0.5 text-[10px] text-muted-foreground"
                         style={side ? { top: '100%' } : { left: 'calc(100% + 10px)' }}>{count} / {total}</div>}
                 </div>
             </div>

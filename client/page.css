@@ -11,10 +11,6 @@ main:has(.livingmemory-page),
     scrollbar-width: none;
 }
 
-.livingmemory-replay[data-docked] {
-    background: linear-gradient(to left, var(--background), color-mix(in srgb, var(--background) 85%, transparent) 9rem, transparent 13rem);
-}
-
 .livingmemory-globe-avatar {
     --gap: 2px;
     --ring-color: color-mix(in srgb, var(--foreground) 38%, transparent);

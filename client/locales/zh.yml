@@ -78,18 +78,10 @@ entries.listView: 列表视图
 entries.globeView: 记忆球
 entries.play: 播放
 entries.pause: 暂停
-entries.reset: 重置视角
 entries.everyone: 全部用户
 entries.replay: 按创建时间回放
-entries.rotate: 自动旋转
 entries.linked: 关联 {count} 条记忆
 entries.findUser: 搜索用户名
-entries.help: 记忆球操作说明
-entries.memoryDot: 实心点代表记忆。点越大，记忆越重要。点击可查看和编辑。
-entries.userDot: 点击用户头像只看此人的记忆，再点一次返回全部用户。
-entries.orbit: 拖动球体旋转，滚轮缩放。拖动弧形刻度可按创建时间回看记忆。连线表示关联用户或共同关键词。用左右方向键浏览节点，按回车打开。
-entries.zoomIn: 放大
-entries.zoomOut: 缩小
 entries.edit: 编辑
 entries.create: 新建记忆
 entries.editTitle: 编辑记忆
