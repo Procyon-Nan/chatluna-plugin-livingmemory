@@ -162,11 +162,12 @@ function createHarness(config: {
             })
             return [...messages, ...appended]
         },
-        send: (ids: number[], turn = 1, originPreset = presetId, routeId = 'route') => emit('send', {
-            routeId,
-            chatSent: { own: true, reply: { conversationKey: framework.conversationKey, sessionId, presetId: originPreset, turn, main: true },
-                messageIds: ids.map(id => 'm-' + id) }
-        }),
+        send: (ids: number[], turn = 1, { preset = presetId, routeId = 'route', content = 'reply', record = true } = {}) =>
+            emit('chat/sent', {
+                routeId, content, record, own: true,
+                reply: { conversationKey: framework.conversationKey, sessionId, presetId: preset, turn, main: true },
+                messageIds: ids.map(id => 'm-' + id)
+            }),
         observed: async (id: number, text: string, overrides: Parameters<typeof historyMessage>[2] = {}) => {
             const message = historyMessage(id, text, overrides)
             framework.messages.push(message)
@@ -202,7 +203,7 @@ it('uses the waking route when two channels sharing a custom key reuse a platfor
         source: { kind: 'user', routeId: 'B' }, meta: { externalId: 'same' }
     })])
     assert.equal(h.hooks.contextForTurn(agent)?.routeId, 'B')
-    await h.send([4], 1, undefined, 'B')
+    await h.send([4], 1, { routeId: 'B' })
     await h.observed(4, '甲群同号回执', { self: true, routeId: 'A', cid: 'channel:A' })
     await h.observed(4, '乙群答复', { self: true, routeId: 'B', cid: 'channel:B' })
     await h.turn(agent)
@@ -294,8 +295,8 @@ it('resets every preset switch including A to B to A and ignores late old-preset
     const currentAgent = harness.agent(3)
     await harness.begin(currentAgent, 50)
     await harness.turn(oldAgent)
-    assert.equal(harness.extractions.length, 0)
-    harness.send([60], 1, 'preset-2')
+    assert.deepEqual(harness.order, [])
+    harness.send([60], 1, { preset: 'preset-2' })
     await harness.observed(60, 'late B reply', { self: true })
     harness.send([65], 1) // 切回 A 前的同名预设，仍属于旧轮。
     await harness.observed(65, 'late old A reply', { self: true })
@@ -317,6 +318,7 @@ it('waits for full rendering and history commit before recall and extraction', a
     await harness.turn(agent)
     harness.send([20], 1)
     await harness.observed(20, 'first split reply', { self: true })
+    harness.send([20], 1) // 已写入的 ID 再次上报时，Observer 不会重复通知。
     assert.equal(harness.extractions.length, 0)
     harness.send([30], 1)
     await harness.observed(30, 'second split reply', { self: true })
@@ -341,12 +343,29 @@ it('waits for observation after drain and counts a multi-ID send only once', asy
     const agent = harness.agent()
     await harness.begin(agent, 10)
     harness.send([20, 21])
+    harness.send([22], 1, { record: false })
     await harness.turn(agent)
     assert.equal(harness.recalls.length, 0)
     await harness.observed(20, 'reply', { self: true })
-    await harness.observed(21, 'reply', { self: true })
     assert.deepEqual(harness.extractions.map(x => x.eligible), [0, 1])
     assert.deepEqual(harness.recalls.map(x => x.position), [1])
+})
+
+it('waits for every recorded segment but anchors recall to the last send when observation is reordered', async () => {
+    const h = createHarness()
+    const agent = h.agent()
+    await h.observed(1, 'question')
+    await h.begin(agent, 1)
+    await h.send([2, 3], 1, { content: '<message>one</message><message>two</message>' })
+    await h.send([4])
+    await h.turn(agent)
+    await h.observed(4, 'last', { self: true })
+    await h.observed(2, 'one', { self: true })
+    assert.equal(h.recalls.length, 0)
+    assert.equal(h.extractions.length, 0)
+    await h.observed(3, 'two', { self: true })
+    assert.deepEqual(h.recalls.map(call => call.position), [1])
+    assert.deepEqual(h.extractions.map(call => call.eligible), [3])
 })
 
 const foldedChat = (id: number, sender: string, wake?: { by: string; reason: string; direct?: true }) =>

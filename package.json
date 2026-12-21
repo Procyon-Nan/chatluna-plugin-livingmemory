@@ -69,6 +69,7 @@
         "@chatluna/tool": "*",
         "@chatluna/utils": "*",
         "@cordisjs/plugin-database": "^4.1.1",
+        "@satorijs/core": "*",
         "cordis": "^4.0.0-rc.12"
     },
     "devDependencies": {

@@ -1,6 +1,6 @@
 import { isCustomConversation } from '../routing.ts'
 import { knownName, sourcePeerOf, type SourcePeer } from './memory/conversation_sources.ts'
-import type { ObservedMessage, ChatObserverService } from '@chatluna/chat-observer'
+import type { ChatObserverService, ObservedChannel, ObservedMessage } from '@chatluna/chat-observer'
 import type { LivingMemoryTranscriptMessage, MemoryScope } from '../contracts/memory.ts'
 import { createSpeakerKey } from './memory/speaker_identity.ts'
 import { resolveScopeAssistantLabel } from './memory/helpers.ts'
@@ -23,8 +23,8 @@ export interface ChatHistoryEntry extends Pick<ObservedMessage, 'content' | 'quo
     source?: SourcePeer | undefined
 }
 
-type HistoryChannel = Pick<NonNullable<ReturnType<ChatObserverService['channelOf']>>, 'routeId' | 'identity'>
-type HistoryService = Pick<ChatObserverService, 'recentOfConversation'> & {
+type HistoryChannel = Pick<ObservedChannel, 'routeId' | 'identity'>
+type HistoryService = Pick<ChatObserverService, 'recent'> & {
     channelOf(conversationKey: string): HistoryChannel | undefined
 }
 
@@ -59,7 +59,7 @@ export class LivingMemoryChatHistory {
     private *newest(key: string): Generator<ObservedMessage> {
         let seen = 0
         for (let limit = historyPageSize; ; limit *= 2) {
-            const rows = this.observer.recentOfConversation(key, limit)
+            const rows = this.observer.recent(key, { limit })
             for (let i = rows.length - seen - 1; i >= 0; i--) yield rows[i]
             if (rows.length < limit) return
             seen = rows.length

@@ -21,7 +21,7 @@ export class FrameworkHistoryFixture {
     channelOf(key: string) {
         if (key === this.conversationKey) return this.channel
     }
-    recentOfConversation(key: string, limit: number) {
+    recent(key: string, { limit }: { limit: number }) {
         return key === this.conversationKey ? this.messages.slice(-limit) : []
     }
 }

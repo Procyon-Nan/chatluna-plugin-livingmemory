@@ -1,8 +1,9 @@
 import { activePresetOf, isCustomConversation, type RouteSettings } from '../routing.ts'
 import type { Context, Disposable } from 'cordis'
 import type { Agent } from '@chatluna/agent'
-import type { ObservedEvent } from '@chatluna/chat-observer'
-import type {} from '@chatluna/chat'
+import { partitionSendElements, type ObservedEvent } from '@chatluna/chat-observer'
+import type { ChatSentEvent } from '@chatluna/chat'
+import { h } from '@satorijs/core'
 import type { RunAnchor } from '@chatluna/conversations'
 import { ChatMessage, type ChatMessageMeta } from '@chatluna/message'
 import { InjectionTrace, type InjectionSection } from './injection_trace.ts'
@@ -34,10 +35,12 @@ interface ConversationState {
 }
 
 interface Delivery {
-    anchor: RunAnchor
+    anchor: Extract<RunAnchor, { turn: number }>
     settings: RouteSettings
     routeId: string | undefined
-    pendingMessageIds: Set<string>
+    // 同一 ID 重复上报时，Observer 只在首次写入历史时通知。
+    sentIds: Set<string>
+    pendingIds: Set<string>
     lastReply?: { id: string; routeId: string; position?: number | undefined }
     extractionEnd?: { position: number; routeId: string }
     drained: boolean
@@ -116,25 +119,13 @@ export class LivingMemoryConversationHooks {
             const work = event.message.self ? this.onObservedReply(event) : this.onObservedChat(event)
             void work.catch(error => this.logScheduleError(event.conversationKey, error))
         }))
-        this.disposables.push(this.ctx.on('send', (session) => {
-            const sent = session.chatSent
-            if (!sent?.own || !sent.reply?.main || !sent.messageIds.length) return
-            const { reply } = sent
-            const state = this.conversations.get(reply.conversationKey)
-            if (state?.scope.sessionId !== reply.sessionId || state.scope.presetId !== reply.presetId) return
-            // 同一次发送的多个平台 ID 共用正文；渲染器主动拆段则分别产生 send。
-            const delivery = state.deliveries.get(reply.turn)
-            if (!delivery) return
-            const routeId = session.routeId
-            const id = `${routeId}:${sent.messageIds[0]}`
-            delivery.pendingMessageIds.add(id)
-            delivery.lastReply = { id, routeId }
-        }))
+        this.disposables.push(this.ctx.on('chat/sent', event => this.onSent(event)))
         this.disposables.push(this.ctx.on('chatluna/agent-turn', ({ agent, reason }) => {
             const running = this.turns.get(agent)
             this.turns.delete(agent)
             if (!running) return
             void running.trace?.finish(this.ctx.conversations, { sessionId: agent.session.id, turn: running.number }, running.snapshotScope)
+            if (!this.isCurrent(running)) return
             const { state } = running
             void this.finishTurn(state, running.number, reason === 'completed').catch((error) =>
                 this.logScheduleError(state.scope.conversationId, error))
@@ -221,7 +212,7 @@ export class LivingMemoryConversationHooks {
             this.turns.set(agent, { state, settings, speakers, beforeWakeIds, routeId, number: turn, snapshotScope, trace })
             state.deliveries.set(turn, {
                 anchor: { sessionId: head.sessionId, turn },
-                settings, routeId, pendingMessageIds: new Set(), drained: false
+                settings, routeId, sentIds: new Set(), pendingIds: new Set(), drained: false
             })
         } catch (error) {
             this.ctx.logger.warn(`准备本轮记忆上下文失败，${key} %o`, error)
@@ -323,28 +314,49 @@ export class LivingMemoryConversationHooks {
         if (position > state.boundary && settings.extractionIncludeOverheard) await this.queueExtraction(state, settings, position, event.message.routeId, event.message.id)
     }
 
+    private onSent({ own, reply, record, routeId, messageIds, content }: ChatSentEvent) {
+        if (!own || !reply?.main || record === false) return
+        const state = this.conversations.get(reply.conversationKey)
+        if (state?.scope.sessionId !== reply.sessionId || state.scope.presetId !== reply.presetId) return
+        const delivery = state.deliveries.get(reply.turn)
+        if (!delivery) return
+
+        // Observer 仅在分块与 ID 一一对应时逐条写入，否则只记录首个非空 ID。
+        const merged = messageIds.length > 1 && partitionSendElements(h.normalize(content)).length !== messageIds.length
+        const first = merged ? messageIds.find(Boolean) : undefined
+        for (const messageId of messageIds) {
+            if (!messageId) continue
+            const id = `${routeId}:${messageId}`
+            if (delivery.sentIds.has(id)) continue
+            delivery.sentIds.add(id)
+            if (merged && messageId !== first) continue
+            delivery.pendingIds.add(id)
+            delivery.lastReply = { id, routeId }
+        }
+    }
+
     private async onObservedReply(event: ObservedEvent) {
         const key = event.conversationKey
         const state = this.conversations.get(key)
         if (!state) return
         const { id, routeId } = event.message
-        for (const [turn, delivery] of state.deliveries) {
-            if (!delivery.pendingMessageIds.delete(id)) continue
+        for (const delivery of state.deliveries.values()) {
+            if (!delivery.pendingIds.delete(id)) continue
             const position = this.options.history.locate(key, event.message, state.scope)
             if (delivery.lastReply?.id === id) delivery.lastReply.position = position
             // 提取消费历史中的所有回复段，包括在最后一段之后才写入历史的回执。
             if (position !== undefined && (!delivery.extractionEnd || position > delivery.extractionEnd.position)) {
                 delivery.extractionEnd = { position, routeId }
             }
-            return this.finishDeliveryIfReady(state, turn, delivery)
+            return this.finishDeliveryIfReady(state, delivery)
         }
     }
 
     private async finishTurn(state: ConversationState, turn: number, completed: boolean) {
-        const delivery = state.deliveries.get(turn)
-        if (!delivery) return
+        const delivery = state.deliveries.get(turn)!
+        // drain 只等待渲染器完成发送，Observer 的历史写入可以晚于它。
         await this.ctx.chat.drain(state.scope.sessionId)
-        if (!this.active || this.conversations.get(state.scope.conversationId) !== state) return
+        if (this.conversations.get(state.scope.conversationId) !== state) return
         // 未进入 observer 的发送不生成正文。下一轮交付完成后释放旧轮未匹配的 ID。
         for (const [previous, item] of state.deliveries) {
             if (previous < turn && item.drained) state.deliveries.delete(previous)
@@ -354,16 +366,17 @@ export class LivingMemoryConversationHooks {
             return
         }
         delivery.drained = true
-        await this.finishDeliveryIfReady(state, turn, delivery)
+        await this.finishDeliveryIfReady(state, delivery)
     }
 
-    private async finishDeliveryIfReady(state: ConversationState, turn: number, delivery: Delivery) {
-        if (!delivery.drained || delivery.pendingMessageIds.size > 0) return
-        state.deliveries.delete(turn)
-        const { settings, extractionEnd } = delivery
+    private async finishDeliveryIfReady(state: ConversationState, delivery: Delivery) {
+        if (!delivery.drained || delivery.pendingIds.size > 0) return
+        const { anchor, settings, extractionEnd } = delivery
+        state.deliveries.delete(anchor.turn)
+        if (!extractionEnd) return
         await Promise.all([
             this.queueRecall(state, delivery),
-            extractionEnd && this.queueExtraction(state, settings, extractionEnd.position, extractionEnd.routeId, delivery.anchor)
+            this.queueExtraction(state, settings, extractionEnd.position, extractionEnd.routeId, anchor)
         ])
     }
 
